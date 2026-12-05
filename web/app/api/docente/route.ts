@@ -1,0 +1,673 @@
+import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password: string, stored: string): boolean {
+  const [salt, key] = stored.split(':');
+  if (!salt || !key) return false;
+  const hashBuffer = crypto.scryptSync(password, salt, 64);
+  const keyBuffer = Buffer.from(key, 'hex');
+  if (hashBuffer.length !== keyBuffer.length) return false;
+  return crypto.timingSafeEqual(hashBuffer, keyBuffer);
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { accion } = body;
+
+    // 1. REGISTRO DOCENTE
+    if (accion === 'registro_docente') {
+      const username = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '').trim();
+      const nombreDocente = String(body.nombre_docente || '').trim();
+
+      if (!username || username.length < 3 || password.length < 4 || !nombreDocente) {
+        return NextResponse.json(
+          { error: 'Completá usuario, contraseña (mín. 4 caracteres) y nombre.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: existe } = await supabaseAdmin
+        .from('docentes')
+        .select('id')
+        .ilike('username', username)
+        .maybeSingle();
+
+      if (existe) {
+        return NextResponse.json({ error: 'Ese usuario docente ya existe.' }, { status: 409 });
+      }
+
+      const { data: nuevoDocente, error } = await supabaseAdmin
+        .from('docentes')
+        .insert({
+          username,
+          password_hash: hashPassword(password),
+          nombre_docente: nombreDocente,
+          email_docente: body.email_docente?.trim().toLowerCase() || null,
+          institucion: body.institucion?.trim() || null,
+        })
+        .select('id, username, nombre_docente, email_docente, institucion')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, docente: nuevoDocente });
+    }
+
+    // 2. LOGIN DOCENTE
+    if (accion === 'login_docente') {
+      const username = String(body.username || '').trim().toLowerCase();
+      const password = String(body.password || '').trim();
+
+      const { data: doc } = await supabaseAdmin
+        .from('docentes')
+        .select('*')
+        .ilike('username', username)
+        .maybeSingle();
+
+      if (!doc || !verifyPassword(password, doc.password_hash)) {
+        return NextResponse.json(
+          { error: 'Usuario o contraseña de docente incorrectos.' },
+          { status: 401 }
+        );
+      }
+
+      const { password_hash, ...docenteSeguro } = doc;
+      return NextResponse.json({ ok: true, docente: docenteSeguro });
+    }
+
+    // 3. OBTENER DASHBOARD COMPLETO DEL DOCENTE
+    if (accion === 'dashboard_docente') {
+      const docenteId = body.docente_id;
+      if (!docenteId) {
+        return NextResponse.json({ error: 'Falta docente_id.' }, { status: 400 });
+      }
+
+      const { data: clases } = await supabaseAdmin
+        .from('clases_grupos')
+        .select('*')
+        .eq('docente_id', docenteId)
+        .order('created_at', { ascending: false });
+
+      const listaClases = clases || [];
+      const claseIds = listaClases.map((c) => c.id);
+
+      let queryNinos = supabaseAdmin
+        .from('perfiles_exploradores')
+        .select(
+          'id, username, apodo_juego, nombre_nino, edad, grado_escolar, nivel_olimpiada, escuela_colegio, departamento_ciudad, docente_id, clase_id, ultima_conexion'
+        );
+
+      if (claseIds.length > 0) {
+        queryNinos = queryNinos.or(
+          `docente_id.eq.${docenteId},clase_id.in.(${claseIds.join(',')})`
+        );
+      } else {
+        queryNinos = queryNinos.eq('docente_id', docenteId);
+      }
+
+      const { data: alumnos } = await queryNinos;
+      const listaAlumnos = alumnos || [];
+      const alumnoIds = listaAlumnos.map((a) => a.id);
+
+      let intentos: any[] = [];
+      let feedbacks: any[] = [];
+
+      if (alumnoIds.length > 0) {
+        const { data: hist } = await supabaseAdmin
+          .from('historial_intentos')
+          .select('*')
+          .in('perfil_id', alumnoIds)
+          .order('created_at', { ascending: false })
+          .limit(200);
+        intentos = hist || [];
+
+        const { data: fb } = await supabaseAdmin
+          .from('feedback_nino')
+          .select('*')
+          .in('perfil_id', alumnoIds)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        feedbacks = fb || [];
+      }
+
+      const { data: ejercicios } = await supabaseAdmin
+        .from('ejercicios_personalizados')
+        .select('*')
+        .eq('docente_id', docenteId)
+        .eq('activo', true)
+        .order('created_at', { ascending: false });
+
+      return NextResponse.json({
+        ok: true,
+        clases: listaClases,
+        alumnos: listaAlumnos,
+        intentos,
+        feedbacks,
+        ejercicios: ejercicios || [],
+      });
+    }
+
+    // 4. CREAR CLASE EN UNA INSTITUCIÓN
+    if (accion === 'crear_clase') {
+      const docenteId = body.docente_id;
+      const nombreClase = String(body.nombre_clase || '').trim();
+      const institucion = String(body.institucion || '').trim();
+
+      if (!docenteId || !nombreClase || !institucion) {
+        return NextResponse.json(
+          { error: 'Completá docente, nombre de clase e institución.' },
+          { status: 400 }
+        );
+      }
+
+      const codigoVinculo =
+        String(body.codigo_vinculo || '').trim().toUpperCase() ||
+        `GURI-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+
+      const { data: nuevaClase, error } = await supabaseAdmin
+        .from('clases_grupos')
+        .insert({
+          docente_id: docenteId,
+          nombre_clase: nombreClase,
+          institucion,
+          nivel_olimpiada: body.nivel_olimpiada || 'IC',
+          codigo_vinculo: codigoVinculo,
+          tema_guiado: body.tema_guiado?.trim() || null,
+          isla_guiada_id: body.isla_guiada_id ? Number(body.isla_guiada_id) : null,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, clase: nuevaClase });
+    }
+
+    // 5. GUIAR UN TEMA PARA UNA CLASE E INSTITUCIÓN
+    if (accion === 'actualizar_tema_guiado') {
+      const { clase_id, tema_guiado, isla_guiada_id } = body;
+      if (!clase_id) {
+        return NextResponse.json({ error: 'Falta clase_id.' }, { status: 400 });
+      }
+
+      const { data: actualizada, error } = await supabaseAdmin
+        .from('clases_grupos')
+        .update({
+          tema_guiado: tema_guiado?.trim() || null,
+          isla_guiada_id: isla_guiada_id ? Number(isla_guiada_id) : null,
+        })
+        .eq('id', clase_id)
+        .select('*')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, clase: actualizada });
+    }
+
+    // 6. VINCULAR O DESVINCULAR NIÑO A DOCENTE / CLASE (OPCIONAL)
+    if (accion === 'vincular_nino') {
+      const username = String(body.username || '').trim().toLowerCase();
+      const docenteId = body.docente_id;
+      const claseId = body.clase_id || null;
+
+      const { data: nino } = await supabaseAdmin
+        .from('perfiles_exploradores')
+        .select('id, username, apodo_juego')
+        .ilike('username', username)
+        .maybeSingle();
+
+      if (!nino) {
+        return NextResponse.json(
+          { error: `No se encontró ningún explorador con usuario "${username}".` },
+          { status: 404 }
+        );
+      }
+
+      const { error } = await supabaseAdmin
+        .from('perfiles_exploradores')
+        .update({
+          docente_id: docenteId,
+          clase_id: claseId,
+        })
+        .eq('id', nino.id);
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, nino });
+    }
+
+    if (accion === 'desvincular_nino') {
+      const perfilId = body.perfil_id;
+      if (!perfilId) {
+        return NextResponse.json({ error: 'Falta perfil_id.' }, { status: 400 });
+      }
+
+      await supabaseAdmin
+        .from('perfiles_exploradores')
+        .update({ docente_id: null, clase_id: null })
+        .eq('id', perfilId);
+
+      return NextResponse.json({ ok: true });
+    }
+
+    // 7. AGREGAR O QUITAR EJERCICIO PARA UNA CLASE E INSTITUCIÓN
+    if (accion === 'guardar_ejercicio') {
+      const {
+        docente_id,
+        clase_id,
+        institucion,
+        isla_id,
+        tema,
+        accion_ejercicio,
+        codigo_ejercicio_base,
+        titulo,
+        enunciado,
+        respuesta_correcta,
+        unidad,
+        pista_1,
+        pista_2,
+      } = body;
+
+      if (!docente_id || !tema || !accion_ejercicio) {
+        return NextResponse.json(
+          { error: 'Completá docente, tema y acción del ejercicio.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: creado, error } = await supabaseAdmin
+        .from('ejercicios_personalizados')
+        .insert({
+          docente_id,
+          clase_id: clase_id || null,
+          institucion: institucion?.trim() || null,
+          isla_id: Number(isla_id || 1),
+          tema: String(tema).trim(),
+          accion_ejercicio,
+          codigo_ejercicio_base: codigo_ejercicio_base?.trim() || null,
+          titulo: titulo?.trim() || null,
+          enunciado: enunciado?.trim() || null,
+          respuesta_correcta:
+            respuesta_correcta !== undefined && respuesta_correcta !== ''
+              ? Number(respuesta_correcta)
+              : null,
+          unidad: unidad?.trim() || 'u',
+          pista_1: pista_1?.trim() || null,
+          pista_2: pista_2?.trim() || null,
+          activo: true,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, ejercicio: creado });
+    }
+
+    if (accion === 'eliminar_ejercicio_custom') {
+      const { id } = body;
+      await supabaseAdmin
+        .from('ejercicios_personalizados')
+        .update({ activo: false })
+        .eq('id', id);
+      return NextResponse.json({ ok: true });
+    }
+
+    // 8. LISTAR REPOSITORIO DE EJERCICIOS CON ESTADÍSTICAS REALES
+    if (accion === 'listar_repositorio') {
+      const { data: repo } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .select('*')
+        .eq('activo', true)
+        .order('created_at', { ascending: false });
+
+      const { data: allIntentos } = await supabaseAdmin
+        .from('historial_intentos')
+        .select('id, ejercicio_repo_id, tema, pregunta_titulo, es_correcta');
+
+      const { data: allFeedback } = await supabaseAdmin
+        .from('feedback_nino')
+        .select('id, tema, percepcion_dificultad');
+
+      const ejerciciosBase = repo || [];
+      const intentosList = allIntentos || [];
+      const feedbackList = allFeedback || [];
+
+      const enriquecidos = ejerciciosBase.map((ej) => {
+        const intentosDelEj = intentosList.filter(
+          (i) =>
+            i.ejercicio_repo_id === ej.id ||
+            (i.pregunta_titulo &&
+              ej.titulo &&
+              i.pregunta_titulo.trim().toLowerCase() === ej.titulo.trim().toLowerCase())
+        );
+
+        const totalVeces = Math.max(Number(ej.veces_realizado || 0), intentosDelEj.length);
+        const totalBien = Math.max(
+          Number(ej.veces_resuelto_bien || 0),
+          intentosDelEj.filter((i) => i.es_correcta).length
+        );
+        const tasaBuenaResolucion =
+          totalVeces > 0 ? Math.round((totalBien / totalVeces) * 100) : 0;
+
+        let dificultadCalculada = ej.dificultad_declarada || 'Media';
+        if (totalVeces >= 5) {
+          if (tasaBuenaResolucion >= 75) dificultadCalculada = 'Baja (Accesible)';
+          else if (tasaBuenaResolucion >= 45) dificultadCalculada = 'Media';
+          else dificultadCalculada = 'Alta (Retadora)';
+        }
+
+        const feedbacksTema = feedbackList.filter(
+          (f) =>
+            f.tema &&
+            ej.tema &&
+            f.tema.toLowerCase().includes(ej.tema.toLowerCase().slice(0, 8))
+        );
+        const conteoDif = {
+          facil: feedbacksTema.filter((f) => f.percepcion_dificultad === 'facil').length,
+          justo: feedbacksTema.filter((f) => f.percepcion_dificultad === 'justo').length,
+          dificil: feedbacksTema.filter((f) => f.percepcion_dificultad === 'dificil').length,
+        };
+
+        return {
+          ...ej,
+          estadisticas: {
+            veces_realizado: totalVeces,
+            veces_resuelto_bien: totalBien,
+            tasa_buena_resolucion: tasaBuenaResolucion,
+            dificultad_calculada: dificultadCalculada,
+            percepcion_ninos: conteoDif,
+          },
+        };
+      });
+
+      return NextResponse.json({ ok: true, ejercicios: enriquecidos });
+    }
+
+    // 9. CREAR EJERCICIO EN EL REPOSITORIO POR TEMA Y PROCEDENCIA
+    if (accion === 'crear_ejercicio_repo') {
+      const titulo = String(body.titulo || '').trim();
+      const enunciado = String(body.enunciado || '').trim();
+      const tema = String(body.tema || '').trim();
+      const solucionPrincipal = String(body.solucion_principal || '').trim();
+
+      if (!titulo || !enunciado || !tema || !solucionPrincipal) {
+        return NextResponse.json(
+          { error: 'Completá título, tema, enunciado y solución principal.' },
+          { status: 400 }
+        );
+      }
+
+      const codigoEjercicio =
+        String(body.codigo_ejercicio || '').trim().toUpperCase() ||
+        `GURI-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+
+      let solucionesPosibles = Array.isArray(body.soluciones_posibles)
+        ? body.soluciones_posibles
+        : [];
+
+      if (solucionesPosibles.length === 0 && body.soluciones_posibles_texto) {
+        solucionesPosibles = String(body.soluciones_posibles_texto)
+          .split('\n')
+          .map((linea) => linea.trim())
+          .filter(Boolean)
+          .map((linea, idx) => ({
+            camino: `Solución alternativa ${idx + 1}`,
+            detalle: linea,
+          }));
+      }
+
+      let formasAlternativas = Array.isArray(body.formas_alternativas)
+        ? body.formas_alternativas
+        : [];
+
+      if (formasAlternativas.length === 0 && body.formas_alternativas_texto) {
+        formasAlternativas = String(body.formas_alternativas_texto)
+          .split('\n')
+          .map((linea) => linea.trim())
+          .filter(Boolean)
+          .map((linea, idx) => ({
+            titulo: `Forma alternativa ${idx + 1}`,
+            enfoque_nivel: body.nivel_olimpiada || 'IC',
+            razonamiento: linea,
+          }));
+      }
+
+      const { data: creado, error } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .insert({
+          codigo_ejercicio: codigoEjercicio,
+          mundo_id: body.mundo_id || 'poligono',
+          tema,
+          titulo,
+          enunciado,
+          recurso_tipo: body.recurso_tipo || 'generado_por_prompt',
+          recurso_referencia: body.recurso_referencia || body.recurso_tipo || 'esquema_svg',
+          recurso_descripcion: body.recurso_descripcion?.trim() || null,
+          prompt_recurso_visual: body.prompt_recurso_visual?.trim() || null,
+          solucion_principal: solucionPrincipal,
+          valor_numerico:
+            body.valor_numerico !== undefined && body.valor_numerico !== ''
+              ? Number(body.valor_numerico)
+              : null,
+          unidad: body.unidad?.trim() || '',
+          soluciones_posibles: solucionesPosibles,
+          formas_alternativas: formasAlternativas,
+          pista_1: body.pista_1?.trim() || null,
+          pista_2: body.pista_2?.trim() || null,
+          autor_docente: body.autor_docente?.trim() || null,
+          docente_id: body.docente_id || null,
+          instancia_olimpica: body.instancia_olimpica?.trim() || null,
+          fundacion_organizacion: body.fundacion_organizacion?.trim() || null,
+          preparador: body.preparador?.trim() || null,
+          anio_procedencia: body.anio_procedencia ? Number(body.anio_procedencia) : null,
+          nivel_olimpiada: body.nivel_olimpiada || 'IC',
+          dificultad_declarada: body.dificultad_declarada || 'Media',
+          activo: true,
+        })
+        .select('*')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, ejercicio: creado });
+    }
+
+    // 10. EDITAR EJERCICIO EXISTENTE DEL REPOSITORIO (SEGÚN DOCENTE)
+    if (accion === 'editar_ejercicio_repo') {
+      const id = String(body.id || '').trim();
+      const docenteSolicitanteId = String(body.docente_id || '').trim();
+
+      if (!id || !docenteSolicitanteId) {
+        return NextResponse.json(
+          { error: 'Falta el id del ejercicio o el docente que solicita la edición.' },
+          { status: 400 }
+        );
+      }
+
+      const { data: actual, error: errFetch } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (errFetch || !actual) {
+        return NextResponse.json(
+          { error: 'No se encontró el ejercicio en el repositorio.' },
+          { status: 404 }
+        );
+      }
+
+      const esAutor = actual.docente_id && actual.docente_id === docenteSolicitanteId;
+      const sinAutorAsignado = !actual.docente_id;
+      const guardarComoCopia = Boolean(body.guardar_como_copia);
+
+      if (!esAutor && !sinAutorAsignado && !guardarComoCopia) {
+        return NextResponse.json(
+          {
+            error:
+              'Este ejercicio pertenece a otro docente. Podés usar "Guardar como mi copia" para crear tu versión editable.',
+          },
+          { status: 403 }
+        );
+      }
+
+      let solucionesPosibles = Array.isArray(body.soluciones_posibles)
+        ? body.soluciones_posibles
+        : actual.soluciones_posibles || [];
+
+      if (body.soluciones_posibles_texto !== undefined) {
+        solucionesPosibles = String(body.soluciones_posibles_texto)
+          .split('\n')
+          .map((linea) => linea.trim())
+          .filter(Boolean)
+          .map((linea, idx) => ({
+            camino: `Solución alternativa ${idx + 1}`,
+            detalle: linea,
+          }));
+      }
+
+      let formasAlternativas = Array.isArray(body.formas_alternativas)
+        ? body.formas_alternativas
+        : actual.formas_alternativas || [];
+
+      if (body.formas_alternativas_texto !== undefined) {
+        formasAlternativas = String(body.formas_alternativas_texto)
+          .split('\n')
+          .map((linea) => linea.trim())
+          .filter(Boolean)
+          .map((linea, idx) => ({
+            titulo: `Forma alternativa ${idx + 1}`,
+            enfoque_nivel: body.nivel_olimpiada || actual.nivel_olimpiada || 'IC',
+            razonamiento: linea,
+          }));
+      }
+
+      const payloadCampos = {
+        tema: body.tema !== undefined ? String(body.tema).trim() : actual.tema,
+        titulo: body.titulo !== undefined ? String(body.titulo).trim() : actual.titulo,
+        enunciado: body.enunciado !== undefined ? String(body.enunciado).trim() : actual.enunciado,
+        recurso_tipo:
+          body.recurso_tipo !== undefined ? body.recurso_tipo : actual.recurso_tipo,
+        recurso_referencia:
+          body.recurso_referencia !== undefined
+            ? String(body.recurso_referencia).trim()
+            : actual.recurso_referencia,
+        recurso_descripcion:
+          body.recurso_descripcion !== undefined
+            ? String(body.recurso_descripcion).trim() || null
+            : actual.recurso_descripcion,
+        prompt_recurso_visual:
+          body.prompt_recurso_visual !== undefined
+            ? String(body.prompt_recurso_visual).trim() || null
+            : actual.prompt_recurso_visual,
+        solucion_principal:
+          body.solucion_principal !== undefined
+            ? String(body.solucion_principal).trim()
+            : actual.solucion_principal,
+        soluciones_posibles: solucionesPosibles,
+        formas_alternativas: formasAlternativas,
+        pista_1:
+          body.pista_1 !== undefined ? String(body.pista_1).trim() || null : actual.pista_1,
+        pista_2:
+          body.pista_2 !== undefined ? String(body.pista_2).trim() || null : actual.pista_2,
+        autor_docente:
+          body.autor_docente !== undefined
+            ? String(body.autor_docente).trim() || null
+            : actual.autor_docente,
+        instancia_olimpica:
+          body.instancia_olimpica !== undefined
+            ? String(body.instancia_olimpica).trim() || null
+            : actual.instancia_olimpica,
+        fundacion_organizacion:
+          body.fundacion_organizacion !== undefined
+            ? String(body.fundacion_organizacion).trim() || null
+            : actual.fundacion_organizacion,
+        preparador:
+          body.preparador !== undefined
+            ? String(body.preparador).trim() || null
+            : actual.preparador,
+        anio_procedencia:
+          body.anio_procedencia !== undefined && body.anio_procedencia !== ''
+            ? Number(body.anio_procedencia)
+            : actual.anio_procedencia,
+        nivel_olimpiada:
+          body.nivel_olimpiada !== undefined ? body.nivel_olimpiada : actual.nivel_olimpiada,
+        dificultad_declarada:
+          body.dificultad_declarada !== undefined
+            ? body.dificultad_declarada
+            : actual.dificultad_declarada,
+      };
+
+      if (guardarComoCopia) {
+        const codigoCopia = `${actual.codigo_ejercicio}-COPIA-${Math.random()
+          .toString(36)
+          .substring(2, 5)
+          .toUpperCase()}`;
+
+        const { data: copia, error: errCopia } = await supabaseAdmin
+          .from('repositorio_ejercicios')
+          .insert({
+            ...payloadCampos,
+            codigo_ejercicio: codigoCopia,
+            mundo_id: actual.mundo_id || 'poligono',
+            docente_id: docenteSolicitanteId,
+            veces_realizado: 0,
+            veces_resuelto_bien: 0,
+            activo: true,
+          })
+          .select('*')
+          .single();
+
+        if (errCopia) {
+          return NextResponse.json({ error: errCopia.message }, { status: 500 });
+        }
+
+        return NextResponse.json({ ok: true, ejercicio: copia, esCopia: true });
+      }
+
+      const { data: actualizado, error: errUpdate } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .update({
+          ...payloadCampos,
+          docente_id: actual.docente_id || docenteSolicitanteId,
+        })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (errUpdate) {
+        return NextResponse.json({ error: errUpdate.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, ejercicio: actualizado, esCopia: false });
+    }
+
+    return NextResponse.json({ error: 'Acción no válida.' }, { status: 400 });
+  } catch (err) {
+    console.error('Error en /api/docente:', err);
+    return NextResponse.json({ error: 'Error interno del servidor.' }, { status: 500 });
+  }
+}

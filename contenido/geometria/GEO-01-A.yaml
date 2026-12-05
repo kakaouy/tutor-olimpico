@@ -1,0 +1,136 @@
+id: GEO-01-A
+planeta: geometria
+bloque: 1
+orden: 1
+titulo: "El Faro de los Ángulos"
+subtitulo: "Ángulos suplementarios, opuestos por el vértice y triangulación en el horizonte"
+guardian_sprite: alien_crab
+
+pedagogia:
+  grado_referencia: "5° y 6° de Primaria (Tramo 4 ANEP)"
+  concepto_anep: >
+    Relaciones entre ángulos determinados por rectas secantes: ángulos adyacentes
+    suplementarios (suman 180°) y ángulos opuestos por el vértice (tienen igual amplitud).
+    Suma de los ángulos interiores de un triángulo (180°) como herramienta para deducir
+    medidas desconocidas sin medir directamente.
+  error_aristas: >
+    Según la evaluación Aristas (INEEd), un error frecuente en 6° de Primaria consiste en
+    asociar la amplitud de un ángulo con la longitud visual de los segmentos dibujados en la
+    figura, o confundir ángulos suplementarios (suma 180°) con complementarios (suma 90°)
+    cuando el ángulo llano aparece inclinado y no horizontal.
+
+gancho:
+  escena: "Costa de Cabo Polonio al anochecer"
+  narrativa: >
+    El viejo faro del cabo sufrió una falla en su engranaje giratorio. Para guiar a los
+    barcos sin chocar contra los arrecifes, el farero necesita calibrar los espejos usando
+    dos haces de luz que se cruzan frente a la torre. Solo puede medir uno de los ángulos
+    con su sextante oxidado, pero el sistema exige conocer todos los ángulos del cruce.
+  pregunta_detonante: >
+    Si dos rayos de luz rectos se cruzan formando una X y uno de los ángulos mide 42°,
+    ¿necesitás volver a subir a la torre para medir los otros tres ángulos o podés
+    deducirlos desde abajo?
+
+taller_exploracion:
+  objetivo: "Descubrir por manipulación visual que dos rectas secantes determinan dos pares de ángulos iguales y pares adyacentes que suman 180°."
+  widget: "angulo_secante_interactivo"
+  parametros_iniciales:
+    angulo_alfa: 42
+    mostrar_transportador: true
+    mostrar_arco_llano: true
+  consignas:
+    - "Mové el deslizador del rayo móvil hasta que el ángulo α mida 42°."
+    - "Observá el ángulo vecino β que completa la línea recta del horizonte. ¿Cuánto suman α + β?"
+    - "Mirá el ángulo γ que queda exactamente enfrente de α, del otro lado del vértice. ¿Qué pasa con su medida cuando cambiás α?"
+  descubrimiento_clave: >
+    Dos ángulos que comparten un lado y forman una recta siempre suman 180° (suplementarios),
+    sin importar cuánto esté inclinada la recta. Por eso, los ángulos opuestos por el vértice
+    siempre son iguales entre sí.
+
+cartas_heuristicas:
+  - id: H-GEO-01
+    personaje: "Euclides"
+    titulo: "Completar el horizonte (Ángulo Llano)"
+    descripcion: >
+      Cuando veas una línea recta partida por otro segmento, recordá que media vuelta
+      completa siempre mide 180°. Si conocés una parte, el resto es 180° menos lo que ya tenés.
+  - id: H-GEO-02
+    personaje: "Tales"
+    titulo: "El espejo del vértice"
+    descripcion: >
+      Cuando dos rectas se cruzan en forma de X, los ángulos enfrentados por el punto de cruce
+      son exactamente iguales porque ambos completan 180° con el mismo ángulo vecino.
+  - id: H-GEO-03
+    personaje: "Hipatia"
+    titulo: "Triángulo escondido"
+    descripcion: >
+      Si dos haces de luz se cruzan con la línea de la costa formando un triángulo, los tres
+      ángulos internos siempre suman 180°. Combiná opuestos por el vértice con la suma del triángulo.
+
+arena_problemas:
+  - nivel: 1
+    titulo: "El cruce de los haces"
+    enunciado: >
+      Dos haces de luz rectos del faro se cruzan en un punto P. Uno de los ángulos agudos
+      formados en el cruce mide 53°. ¿Cuánto mide cada uno de los dos ángulos obtusos que
+      se forman en ese mismo cruce?
+    respuesta_correcta: 127
+    unidad: "grados"
+    trampas_comunes:
+      - valor: 37
+        diagnostico: "Restó de 90° (complementario) en lugar de 180° (suplementario)."
+      - valor: 53
+        diagnostico: "Confundió el ángulo adyacente con el opuesto por el vértice."
+    pistas:
+      - "Imaginá uno de los haces de luz como una línea recta completa: de un lado de esa recta, los dos ángulos vecinos juntos forman medio giro."
+      - "Medio giro equivale a 180°. Si uno de los ángulos mide 53°, el ángulo vecino es lo que falta para llegar a 180°."
+      - "Calculá 180° - 53°. Ambos ángulos obtusos del cruce miden lo mismo porque son opuestos por el vértice."
+
+  - nivel: 2
+    titulo: "El haz partido por el mástil"
+    enunciado: >
+      Sobre la línea recta del horizonte (180°) se proyectan dos rayos desde el mismo punto
+      de la base del faro, dividiendo el medio giro en tres ángulos consecutivos. El primero
+      mide 38° y el tercero mide 67°. ¿Cuánto mide el ángulo central que quedó entre ambos?
+    respuesta_correcta: 75
+    unidad: "grados"
+    trampas_comunes:
+      - valor: 105
+        diagnostico: "Sumó 38° + 67° = 105°, pero olvidó restar ese resultado a 180°."
+      - valor: 255
+        diagnostico: "Restó de 360° (giro completo) en lugar de 180° (ángulo llano)."
+    pistas:
+      - "Los tres ángulos están apoyados sobre una misma línea recta, así que entre los tres completan un ángulo llano."
+      - "Sumá primero los dos ángulos que ya conocés: 38° y 67°."
+      - "Al total de medio giro (180°), restale la suma de los dos ángulos conocidos (105°)."
+
+  - nivel: 3
+    titulo: "Triangulación hacia la boya"
+    enunciado: >
+      Un haz del faro cruza una recta auxiliar formando un ángulo exterior de 118° respecto
+      al interior de un triángulo que apunta hacia una boya. En otro vértice del mismo triángulo,
+      el ángulo interior mide 49°. ¿Cuánto mide el tercer ángulo interior del triángulo,
+      justo donde está la boya?
+    respuesta_correcta: 69
+    unidad: "grados"
+    trampas_comunes:
+      - valor: 13
+        diagnostico: "Usó 118° como ángulo interior del triángulo en vez de hallar primero su suplementario (62°)."
+      - valor: 62
+        diagnostico: "Calculó bien el ángulo interior adyacente (180° - 118° = 62°), pero se detuvo ahí sin hallar el ángulo de la boya."
+    pistas:
+      - "El ángulo de 118° está por fuera del triángulo, apoyado sobre el mismo lado recto que uno de los ángulos interiores. Usá la carta de Euclides."
+      - "Calculá primero el ángulo interior del triángulo que es suplementario de 118°: 180° - 118° = 62°."
+      - "Ahora ya tenés dos ángulos dentro del triángulo (62° y 49°). Como los tres ángulos de todo triángulo suman 180°, restá 180° - (62° + 49°)."
+
+cierre_justificacion:
+  consigna_final: >
+    Explicá con tus propias palabras: si dos rectas se cruzan en un punto, ¿por qué podemos
+    estar 100% seguros de que los dos ángulos opuestos por el vértice son iguales sin necesidad
+    de medirlos con transportador?
+  criterios_rubrica:
+    - "Menciona que cada uno de los ángulos opuestos forma un ángulo llano (180°) con el mismo ángulo vecino."
+    - "Usa un razonamiento deductivo general (no solo 'porque se ven iguales en el dibujo')."
+  respuesta_modelo: >
+    Porque ambos ángulos están pegados al mismo ángulo vecino formando una línea recta de 180°.
+    Como los dos valen 180° menos ese mismo ángulo vecino, tienen que medir exactamente lo mismo.

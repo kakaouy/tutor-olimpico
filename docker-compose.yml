@@ -1,0 +1,19 @@
+services:
+  rag-api:
+    build: ./backend-rag
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./contenido:/contenido:ro
+      - ./fuentes_pdf:/fuentes_pdf:ro
+
+  rag-ingest:
+    build: ./backend-rag
+    env_file:
+      - .env
+    volumes:
+      - ./contenido:/contenido:ro
+      - ./fuentes_pdf:/fuentes_pdf:ro
+    command: python -m app.ingest

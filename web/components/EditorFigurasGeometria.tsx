@@ -72,7 +72,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 150 + offset,
-        y: 80 + offset,
+        y: 90 + offset,
         ancho: 90,
         alto: 90,
         rotacion: 0,
@@ -91,7 +91,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 130 + offset,
-        y: 85 + offset,
+        y: 95 + offset,
         ancho: 130,
         alto: 80,
         rotacion: 0,
@@ -110,7 +110,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 170 + offset,
-        y: 70 + offset,
+        y: 85 + offset,
         ancho: 110,
         alto: 100,
         rotacion: 0,
@@ -129,7 +129,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 180 + offset,
-        y: 90 + offset,
+        y: 95 + offset,
         ancho: 96,
         alto: 96,
         rotacion: 0,
@@ -148,7 +148,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 175 + offset,
-        y: 85 + offset,
+        y: 95 + offset,
         ancho: 84,
         alto: 84,
         rotacion: 0,
@@ -167,7 +167,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 180 + offset,
-        y: 105 + offset,
+        y: 110 + offset,
         ancho: 84,
         alto: 84,
         rotacion: 0,
@@ -186,7 +186,7 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 160 + offset,
-        y: 110 + offset,
+        y: 115 + offset,
         ancho: 100,
         alto: 55,
         rotacion: 0,
@@ -205,9 +205,9 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 130 + offset,
-        y: 120 + offset,
+        y: 125 + offset,
         ancho: 140,
-        alto: 4,
+        alto: 16,
         rotacion: 0,
         escala: 1,
         lados: 2,
@@ -225,8 +225,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         tipo,
         x: 190 + offset,
         y: 125 + offset,
-        ancho: 44,
-        alto: 44,
+        ancho: 52,
+        alto: 52,
         rotacion: 0,
         escala: 1,
         lados: 2,
@@ -243,9 +243,9 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo,
         x: 120 + offset,
-        y: 70 + offset,
-        ancho: 24,
-        alto: 24,
+        y: 80 + offset,
+        ancho: 28,
+        alto: 28,
         rotacion: 0,
         escala: 1,
         lados: 1,
@@ -263,9 +263,9 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         id,
         tipo: 'etiqueta',
         x: 200 + offset,
-        y: 60 + offset,
-        ancho: 90,
-        alto: 24,
+        y: 75 + offset,
+        ancho: 92,
+        alto: 28,
         rotacion: 0,
         escala: 1,
         lados: 0,
@@ -307,11 +307,11 @@ function poligonoRegularPuntos(
 }
 
 function obtenerCajaBase(el: ElementoGeo) {
-  const baseW = Math.max(28, el.ancho);
-  const baseH = Math.max(24, el.alto);
+  const baseW = Math.max(36, el.ancho);
+  const baseH = Math.max(32, el.alto);
   return {
-    halfW: baseW / 2 + 6,
-    halfH: baseH / 2 + 6,
+    halfW: baseW / 2 + 8,
+    halfH: baseH / 2 + 8,
   };
 }
 
@@ -393,12 +393,14 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
   let seleccionMarco = '';
   if (seleccionado) {
     const { halfW, halfH } = obtenerCajaBase(el);
-    const rotHandleY = -halfH - 18;
+    const rotHandleY = -halfH - 26;
+    const scaleHandleX = halfW + 8;
+    const scaleHandleY = halfH + 8;
     seleccionMarco = `
       <rect x="${(-halfW).toFixed(1)}" y="${(-halfH).toFixed(1)}" width="${(halfW * 2).toFixed(1)}" height="${(halfH * 2).toFixed(1)}" fill="none" stroke="#FACC15" stroke-width="1.5" stroke-dasharray="4 3" rx="4"/>
       <line x1="0" y1="${(-halfH).toFixed(1)}" x2="0" y2="${rotHandleY.toFixed(1)}" stroke="#FACC15" stroke-width="1.5" stroke-dasharray="2 2"/>
       <circle cx="0" cy="${rotHandleY.toFixed(1)}" r="6" fill="#FACC15" stroke="#0d071c" stroke-width="1.5"/>
-      <rect x="${(halfW - 5).toFixed(1)}" y="${(halfH - 5).toFixed(1)}" width="10" height="10" rx="2" fill="#38BDF8" stroke="#0d071c" stroke-width="1.5"/>
+      <rect x="${(scaleHandleX - 5.5).toFixed(1)}" y="${(scaleHandleY - 5.5).toFixed(1)}" width="11" height="11" rx="2" fill="#38BDF8" stroke="#0d071c" stroke-width="1.5"/>
     `;
   }
 
@@ -437,6 +439,7 @@ export default function EditorFigurasGeometria({
     distInicial: number;
     escalaInicial: number;
   }>({ distInicial: 50, escalaInicial: 1 });
+  const seMovioDuranteDragRef = useRef<boolean>(false);
 
   // Imagen subida: puede usarse como base de calco encima o insertarse directa
   const [imagenUrl, setImagenUrl] = useState<string | null>(null);
@@ -606,6 +609,7 @@ export default function EditorFigurasGeometria({
     e.stopPropagation();
     setSvgExternoOverride(null);
     setSeleccionadoId(el.id);
+    seMovioDuranteDragRef.current = false;
     const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
 
     setArrastrandoId(el.id);
@@ -626,6 +630,7 @@ export default function EditorFigurasGeometria({
 
   const handlePointerMoveCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
     if (!arrastrandoId || !modoArrastre) return;
+    seMovioDuranteDragRef.current = true;
     const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
 
     const next = elementos.map((el) => {
@@ -642,7 +647,6 @@ export default function EditorFigurasGeometria({
       }
 
       if (modoArrastre === 'rotar') {
-        // Ángulo respecto a la manija superior (0° apunta hacia arriba)
         const rad = Math.atan2(pt.y - el.y, pt.x - el.x);
         let grados = (rad * 180) / Math.PI + 90;
         if (e.shiftKey) {
@@ -670,9 +674,21 @@ export default function EditorFigurasGeometria({
     sincronizarElementos(next);
   };
 
-  const handlePointerUpCanvas = () => {
+  const handlePointerUpCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
+    e.stopPropagation();
+    if (arrastrandoId) {
+      setSeleccionadoId(arrastrandoId);
+    }
     setArrastrandoId(null);
     setModoArrastre(null);
+  };
+
+  const handleClickLienzoFondo = () => {
+    if (seMovioDuranteDragRef.current) {
+      seMovioDuranteDragRef.current = false;
+      return;
+    }
+    setSeleccionadoId(null);
   };
 
   const handleArchivoImagen = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -813,7 +829,7 @@ export default function EditorFigurasGeometria({
             viewBox="0 0 420 260"
             onPointerMove={handlePointerMoveCanvas}
             onPointerUp={handlePointerUpCanvas}
-            onClick={() => setSeleccionadoId(null)}
+            onClick={handleClickLienzoFondo}
             className="w-full h-auto max-h-[270px] select-none touch-none"
           >
             <rect width="420" height="260" rx="12" fill="#0d071c" />
@@ -854,7 +870,10 @@ export default function EditorFigurasGeometria({
             {elementos.map((el) => {
               const esSeleccionado = el.id === seleccionadoId;
               const { halfW, halfH } = obtenerCajaBase(el);
-              const rotHandleY = -halfH - 18;
+              // Manija amarilla arriba centrada para girar; manija celeste en esquina inferior derecha para escalar
+              const rotHandleY = -halfH - 26;
+              const scaleHandleX = halfW + 8;
+              const scaleHandleY = halfH + 8;
 
               return (
                 <g key={el.id}>
@@ -862,14 +881,30 @@ export default function EditorFigurasGeometria({
                     transform={`translate(${el.x.toFixed(1)}, ${el.y.toFixed(1)}) rotate(${el.rotacion}) scale(${el.escala})`}
                     opacity={el.opacidad ?? 1}
                     onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'mover')}
-                    className="cursor-move"
-                    dangerouslySetInnerHTML={{
-                      __html: renderElementoSvgString(
-                        { ...el, x: 0, y: 0, rotacion: 0, escala: 1 },
-                        false
-                      ).replace(/^<g[^>]*>|<\/g>$/g, ''),
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSeleccionadoId(el.id);
                     }}
-                  />
+                    className="cursor-move"
+                  >
+                    {/* Área sensible transparente para seleccionar y mover sin fallar en trazos finos */}
+                    <rect
+                      x={(-halfW).toFixed(1)}
+                      y={(-halfH).toFixed(1)}
+                      width={(halfW * 2).toFixed(1)}
+                      height={(halfH * 2).toFixed(1)}
+                      fill="rgba(255,255,255,0.001)"
+                      stroke="none"
+                    />
+                    <g
+                      dangerouslySetInnerHTML={{
+                        __html: renderElementoSvgString(
+                          { ...el, x: 0, y: 0, rotacion: 0, escala: 1 },
+                          false
+                        ).replace(/^<g[^>]*>|<\/g>$/g, ''),
+                      }}
+                    />
+                  </g>
 
                   {esSeleccionado && (
                     <g
@@ -888,7 +923,7 @@ export default function EditorFigurasGeometria({
                         pointerEvents="none"
                       />
 
-                      {/* Línea y manija superior para girar directamente */}
+                      {/* Línea y manija superior amarilla para girar */}
                       <line
                         x1="0"
                         y1={(-halfH).toFixed(1)}
@@ -902,28 +937,45 @@ export default function EditorFigurasGeometria({
                       <circle
                         cx="0"
                         cy={rotHandleY.toFixed(1)}
-                        r="6.5"
+                        r="11"
+                        fill="transparent"
+                        className="cursor-grab active:cursor-grabbing"
+                        onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'rotar')}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      <circle
+                        cx="0"
+                        cy={rotHandleY.toFixed(1)}
+                        r="6"
                         fill="#FACC15"
                         stroke="#0d071c"
                         strokeWidth="1.5"
-                        className="cursor-grab active:cursor-grabbing"
-                        onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'rotar')}
+                        pointerEvents="none"
                       >
                         <title>Arrastrá para girar (Shift = cada 15°)</title>
                       </circle>
 
-                      {/* Manija inferior derecha para agrandar o achicar directamente */}
+                      {/* Manija inferior derecha celeste para agrandar o achicar */}
                       <rect
-                        x={(halfW - 5.5).toFixed(1)}
-                        y={(halfH - 5.5).toFixed(1)}
+                        x={(scaleHandleX - 10).toFixed(1)}
+                        y={(scaleHandleY - 10).toFixed(1)}
+                        width="20"
+                        height="20"
+                        fill="transparent"
+                        className="cursor-nwse-resize"
+                        onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'redimensionar')}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                      <rect
+                        x={(scaleHandleX - 5.5).toFixed(1)}
+                        y={(scaleHandleY - 5.5).toFixed(1)}
                         width="11"
                         height="11"
                         rx="2"
                         fill="#38BDF8"
                         stroke="#0d071c"
                         strokeWidth="1.5"
-                        className="cursor-nwse-resize"
-                        onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'redimensionar')}
+                        pointerEvents="none"
                       >
                         <title>Arrastrá para agrandar o achicar</title>
                       </rect>
@@ -972,7 +1024,6 @@ export default function EditorFigurasGeometria({
               />
             </div>
 
-            {/* Giro con número exacto de grados + barra */}
             <div>
               <label className="block text-[10px] text-slate-400">
                 Girar (grados)

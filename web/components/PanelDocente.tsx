@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import EditorFigurasGeometria from '@/components/EditorFigurasGeometria';
 import {
   cargarClasesDocente,
   cargarRepositorioGlobal,
@@ -169,7 +170,7 @@ export default function PanelDocente({
   const [usernameNinoVincular, setUsernameNinoVincular] = useState('');
   const [claseVincularId, setClaseVincularId] = useState('');
 
-  // Crear ejercicio rápido en repositorio
+  // Crear ejercicio en repositorio
   const [tituloEj, setTituloEj] = useState('');
   const [temaEj, setTemaEj] = useState('Perímetros y áreas');
   const [enunciadoEj, setEnunciadoEj] = useState('');
@@ -178,6 +179,7 @@ export default function PanelDocente({
   const [solucionEj, setSolucionEj] = useState('');
   const [pista1Ej, setPista1Ej] = useState('');
   const [pista2Ej, setPista2Ej] = useState('');
+  const [svgEj, setSvgEj] = useState('');
   const [publicoEj, setPublicoEj] = useState(true);
 
   const cargarDashboard = useCallback(async (docenteId: string) => {
@@ -366,6 +368,7 @@ export default function PanelDocente({
       `Respuesta: ${respuestaEj.trim()}${unidadEj.trim() ? ` ${unidadEj.trim()}` : ''}`;
 
     const pistasLista = [pista1Ej.trim(), pista2Ej.trim()].filter(Boolean);
+    const svgLimpio = svgEj.trim() || undefined;
 
     const ejLocal: EjercicioRepositorio = {
       id: `ej-${Date.now()}`,
@@ -376,6 +379,7 @@ export default function PanelDocente({
       unidad: unidadEj.trim() || undefined,
       solucionExplicada: solucionFinal,
       pistas: pistasLista,
+      svgCode: svgLimpio,
       esBase: false,
       autorDocente: sesion?.nombre_docente || 'Docente',
       creadoEn: new Date().toLocaleDateString(),
@@ -398,6 +402,7 @@ export default function PanelDocente({
           unidad: ejLocal.unidad || '',
           pista_1: pista1Ej.trim() || null,
           pista_2: pista2Ej.trim() || null,
+          svg_code: svgLimpio || null,
           es_publico: publicoEj,
           autor_docente: sesion?.nombre_docente || 'Docente',
         }),
@@ -418,12 +423,13 @@ export default function PanelDocente({
     setSolucionEj('');
     setPista1Ej('');
     setPista2Ej('');
+    setSvgEj('');
     setMensajeEstado(`Ejercicio "${ejLocal.titulo}" guardado en el banco.`);
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="w-full max-w-5xl bg-[#140c28] text-slate-100 border-2 border-amber-400/60 rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="w-full max-w-6xl bg-[#140c28] text-slate-100 border-2 border-amber-400/60 rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Cabecera */}
         <div className="px-5 py-4 bg-slate-950 border-b border-purple-800/80 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -820,7 +826,7 @@ export default function PanelDocente({
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs">
                   <form
                     onSubmit={(e) => void handleCrearEjercicioRepo(e)}
-                    className="lg:col-span-5 bg-slate-950/90 border border-purple-800 rounded-2xl p-4 space-y-2.5"
+                    className="lg:col-span-6 bg-slate-950/90 border border-purple-800 rounded-2xl p-4 space-y-2.5"
                   >
                     <h3 className="font-bold text-sm text-amber-300">
                       Agregar ejercicio al banco
@@ -889,6 +895,12 @@ export default function PanelDocente({
                         className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
                       />
                     </div>
+
+                    <EditorFigurasGeometria
+                      svgInicial={svgEj}
+                      onChangeSvg={setSvgEj}
+                    />
+
                     <label className="flex items-center gap-2 text-slate-300">
                       <input
                         type="checkbox"
@@ -905,17 +917,23 @@ export default function PanelDocente({
                     </button>
                   </form>
 
-                  <div className="lg:col-span-7 space-y-2.5">
+                  <div className="lg:col-span-6 space-y-2.5">
                     {repositorio.map((ej) => (
                       <div
                         key={ej.id}
-                        className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-800 space-y-1"
+                        className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-800 space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-sm text-white">{ej.titulo}</span>
                           <span className="text-[11px] text-cyan-300">{ej.tema}</span>
                         </div>
                         <p className="text-slate-300">{ej.enunciado}</p>
+                        {ej.svgCode && (
+                          <div
+                            className="w-full max-h-40 rounded-lg overflow-hidden bg-[#0d071c] border border-purple-900/80 flex items-center justify-center p-1"
+                            dangerouslySetInnerHTML={{ __html: ej.svgCode }}
+                          />
+                        )}
                         <div className="text-amber-300 font-semibold">
                           Respuesta: {ej.respuesta} {ej.unidad || ''}
                         </div>

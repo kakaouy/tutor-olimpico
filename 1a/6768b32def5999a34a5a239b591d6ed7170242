@@ -1,0 +1,25 @@
+web/components/GalaxiaPlanetaPoligono.tsx
+  h_978362ea3daf54 17-21,221-222,329-335,359-371,1076,1078,1088-1103,2345-2346,2352-2360
+  h_978362ea3daf54 336,372,2361-2362
+web/components/EditorFigurasGeometria.tsx
+  h_978362ea3daf54 3,445,450-459,493-514,525-559,691-699,711,713-737,743-744,854,860,1205-1216,1220-1222
+  h_978362ea3daf54 515-517,560,700-701,738-742,867-870,1217-1219
+web/components/PanelSuperAdmin.tsx
+  h_978362ea3daf54 1-1097
+web/app/api/docente/route.ts
+  h_978362ea3daf54 101-103,683-689
+web/components/PanelDocente.tsx
+  h_978362ea3daf54 16-17,22,45-46,99,105-110,114-162,274-276,281,542-544,926-936,942-943,946-986,1142,1882
+  h_978362ea3daf54 163,240-241,248-249,541,937-941,987,1015-1016,1254-1255,1261-1264,1417-1418,1724-1725
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a6768b32def5999a34a5a239b591d6ed7170242",
+  "prompts": {},
+  "humans": {
+    "h_978362ea3daf54": {
+      "author": "ceciliapaciel <cecilia.paciel@pedidosya.com>"
+    }
+  }
+}

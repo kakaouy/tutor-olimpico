@@ -8,7 +8,8 @@ function hashPassword(password: string): string {
   return `${salt}:${hash}`;
 }
 
-function verifyPassword(password: string, stored: string): boolean {
+function verifyPassword(password: string, stored: string | null | undefined): boolean {
+  if (!stored) return false;
   const [salt, key] = stored.split(':');
   if (!salt || !key) return false;
   const hashBuffer = crypto.scryptSync(password, salt, 64);
@@ -80,10 +81,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, docente: nuevoDocente });
     }
 
-    // 2. LOGIN DOCENTE
-    if (accion === 'login_docente') {
+    // 2. LOGIN DOCENTE / SUPER-ADMIN
+    if (accion === 'login_docente' || accion === 'login') {
       const username = String(body.username || '').trim().toLowerCase();
       const password = String(body.password || '').trim();
+
+      if (!username) {
+        return NextResponse.json(
+          { error: 'Ingresá tu usuario docente.' },
+          { status: 400 }
+        );
+      }
 
       const { data: doc } = await supabaseAdmin
         .from('docentes')
@@ -91,7 +99,19 @@ export async function POST(req: NextRequest) {
         .ilike('username', username)
         .maybeSingle();
 
-      if (!doc || !verifyPassword(password, doc.password_hash)) {
+      if (!doc) {
+        return NextResponse.json(
+          { error: 'Usuario o contraseña de docente incorrectos.' },
+          { status: 401 }
+        );
+      }
+
+      const tieneHashScrypt = typeof doc.password_hash === 'string' && doc.password_hash.includes(':');
+      const passwordValido = tieneHashScrypt
+        ? verifyPassword(password, doc.password_hash)
+        : !doc.password_hash || doc.password_hash === password;
+
+      if (!passwordValido) {
         return NextResponse.json(
           { error: 'Usuario o contraseña de docente incorrectos.' },
           { status: 401 }
@@ -105,7 +125,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         docente: {
           ...docenteSeguro,
-          rol: docenteSeguro.rol || 'docente',
+          rol: docenteSeguro.rol === 'super_admin' ? 'super_admin' : 'docente',
         },
       });
     }
@@ -755,8 +775,8 @@ export async function POST(req: NextRequest) {
       const nuevoEsPublico = esBaseOficial
         ? true
         : body.es_publico !== undefined
-          ? Boolean(body.es_publico)
-          : Boolean(actual.es_publico);
+        ? Boolean(body.es_publico)
+        : Boolean(actual.es_publico);
 
       const { data: actualizado, error: errUpdate } = await supabaseAdmin
         .from('repositorio_ejercicios')

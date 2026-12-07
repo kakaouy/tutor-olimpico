@@ -118,7 +118,6 @@ export default function PanelSuperAdmin({
     }
   };
 
-  // Mapa de qué cursos/clases tienen asignado cada ejercicio
   const cursosPorEjercicio = useMemo(() => {
     const mapa: Record<
       string,
@@ -138,7 +137,6 @@ export default function PanelSuperAdmin({
     return mapa;
   }, [clases]);
 
-  // Directorio de carpetas y subcarpetas
   const arbolDirectorio = useMemo(() => {
     const tree: Record<string, Set<string>> = {};
     Object.entries(DIRECTORIO_BASE).forEach(([carpeta, subs]) => {
@@ -156,7 +154,6 @@ export default function PanelSuperAdmin({
 
   const carpetasDisponibles = useMemo(() => Object.keys(arbolDirectorio), [arbolDirectorio]);
 
-  // Filtros del directorio
   const [carpetaActiva, setCarpetaActiva] = useState<string>('TODAS');
   const [subcarpetaActiva, setSubcarpetaActiva] = useState<string>('TODAS');
   const [filtroNivel, setFiltroNivel] = useState<string>('TODOS');
@@ -165,7 +162,6 @@ export default function PanelSuperAdmin({
   const [sincronizando, setSincronizando] = useState<boolean>(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
-  // Estado del editor / creador de ejercicio + imagen
   const [ejercicioEditandoId, setEjercicioEditandoId] = useState<string | null>(null);
   const [modoEditorAbierto, setModoEditorAbierto] = useState<boolean>(false);
 
@@ -246,11 +242,14 @@ export default function PanelSuperAdmin({
                 typeof row.created_at === 'string'
                   ? new Date(row.created_at).toLocaleDateString()
                   : new Date().toLocaleDateString(),
+              permisos: (row.permisos as PermisosEjercicio) || undefined,
             };
           }
         );
         setEjercicios(mapped);
         setAviso('Repositorio sincronizado.');
+      } else if (!res.ok && data.error) {
+        setAviso(String(data.error));
       }
     } catch {
       setAviso('Mostrando repositorio local (sin conexión al servidor).');
@@ -265,14 +264,15 @@ export default function PanelSuperAdmin({
   }, []);
 
   const limpiarFormulario = (carpetaDefecto?: string, subcarpetaDefecto?: string) => {
-    const cDef = carpetaDefecto || (carpetaActiva !== 'TODAS' ? carpetaActiva : 'Perímetros y áreas');
+    const cDef =
+      carpetaDefecto || (carpetaActiva !== 'TODAS' ? carpetaActiva : 'Perímetros y áreas');
     const subs = Array.from(arbolDirectorio[cDef] || []);
     const sDef =
       subcarpetaDefecto !== undefined
         ? subcarpetaDefecto
         : subcarpetaActiva !== 'TODAS'
-          ? subcarpetaActiva
-          : subs[0] || '';
+        ? subcarpetaActiva
+        : subs[0] || '';
 
     setEjercicioEditandoId(null);
     setCarpetaSel(cDef);
@@ -356,7 +356,7 @@ export default function PanelSuperAdmin({
     };
 
     try {
-      await fetch('/api/docente', {
+      const res = await fetch('/api/docente', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -373,7 +373,9 @@ export default function PanelSuperAdmin({
           dificultad_declarada: dificultadSel,
           titulo: registro.titulo,
           enunciado: registro.enunciado,
-          solucion_principal: registro.solucionExplicada,
+          solucion_principal:
+            registro.solucionExplicada ||
+            `Respuesta: ${registro.respuesta}${registro.unidad ? ` ${registro.unidad}` : ''}`,
           valor_numerico: !Number.isNaN(Number(registro.respuesta))
             ? Number(registro.respuesta)
             : null,
@@ -385,6 +387,12 @@ export default function PanelSuperAdmin({
           recurso_descripcion: svgCode.trim() || null,
         }),
       });
+      const data = await res.json();
+      if (res.ok && data.ejercicio?.id) {
+        registro.id = String(data.ejercicio.id);
+      } else if (!res.ok && data.error) {
+        setAviso(String(data.error));
+      }
     } catch {
       // Continúa con actualización local
     }
@@ -409,7 +417,6 @@ export default function PanelSuperAdmin({
     setEjercicioEditandoId(null);
   };
 
-  // Ajuste rápido de etiqueta desde la lista + persistencia en servidor
   const ajustarEtiquetaRapida = (
     id: string,
     campo: 'nivelOlimpiada' | 'tema' | 'subtema',
@@ -499,7 +506,6 @@ export default function PanelSuperAdmin({
   return (
     <div className="fixed inset-0 z-50 bg-neutral-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="w-full max-w-6xl bg-neutral-900 text-neutral-100 border border-neutral-700 rounded-xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
-        {/* Encabezado simple */}
         <div className="px-5 py-3.5 bg-neutral-950 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider rounded bg-neutral-800 text-neutral-200 border border-neutral-700">
@@ -535,7 +541,6 @@ export default function PanelSuperAdmin({
           </div>
         </div>
 
-        {/* Resumen rápido */}
         <div className="px-5 py-2 bg-neutral-900/90 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-400">
           <div className="flex flex-wrap items-center gap-4">
             <span>
@@ -545,7 +550,8 @@ export default function PanelSuperAdmin({
               Cargados en cursos: <strong className="text-neutral-200">{totalAsignados}</strong>
             </span>
             <span>
-              Sin curso: <strong className="text-neutral-200">{ejercicios.length - totalAsignados}</strong>
+              Sin curso:{' '}
+              <strong className="text-neutral-200">{ejercicios.length - totalAsignados}</strong>
             </span>
             <span>
               Carpetas: <strong className="text-neutral-200">{carpetasDisponibles.length}</strong>
@@ -565,7 +571,6 @@ export default function PanelSuperAdmin({
           )}
         </div>
 
-        {/* Cuerpo principal */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {modoEditorAbierto ? (
             <form onSubmit={(e) => void handleGuardar(e)} className="space-y-5">
@@ -588,7 +593,6 @@ export default function PanelSuperAdmin({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Campos y etiquetas */}
                 <div className="lg:col-span-6 space-y-3.5 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -788,7 +792,6 @@ export default function PanelSuperAdmin({
                   </div>
                 </div>
 
-                {/* Editor / modificación de imagen */}
                 <div className="lg:col-span-6 space-y-3 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-neutral-400 font-medium">
@@ -843,7 +846,6 @@ export default function PanelSuperAdmin({
             </form>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              {/* Directorio de carpetas y subcarpetas */}
               <aside className="lg:col-span-3 bg-neutral-950 border border-neutral-800 rounded-lg p-3 space-y-2 text-xs">
                 <div className="px-2 py-1 text-[11px] font-mono uppercase text-neutral-400">
                   Directorios
@@ -920,7 +922,6 @@ export default function PanelSuperAdmin({
                 })}
               </aside>
 
-              {/* Listado de ejercicios, cursos y etiquetas */}
               <div className="lg:col-span-9 space-y-3">
                 <div className="bg-neutral-950 border border-neutral-800 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <input
@@ -1014,7 +1015,6 @@ export default function PanelSuperAdmin({
                             </div>
                           </div>
 
-                          {/* Estado en cursos y ajuste rápido de etiquetas */}
                           <div className="pt-2 border-t border-neutral-800/80 flex flex-wrap items-center justify-between gap-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-neutral-400">Cursos:</span>

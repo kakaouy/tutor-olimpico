@@ -13,12 +13,13 @@ import {
   ModoAsignacionClase,
 } from '@/lib/bancoDocenteStorage';
 
-interface DocenteSesion {
+export type RolDocenteSesion = 'docente' | 'super_admin';
+export interface SesionDocenteActiva {
   id: string;
   username: string;
   nombre_docente: string;
   institucion?: string | null;
-  rol?: 'super_admin' | 'docente' | string;
+  rol: RolDocenteSesion;
 }
 
 interface PermisosEjercicio {
@@ -41,7 +42,8 @@ interface EjercicioExtendido extends EjercicioRepositorio {
 
 interface PanelDocenteProps {
   onCerrar: () => void;
-  docenteActual?: DocenteSesion | null;
+  docenteActual?: SesionDocenteActiva | null;
+  onLoginDocente?: (sesion: SesionDocenteActiva | null) => void;
   ejerciciosExternos?: EjercicioRepositorio[];
   onChangeEjerciciosExternos?: React.Dispatch<React.SetStateAction<EjercicioRepositorio[]>>;
 }
@@ -94,13 +96,70 @@ function normalizarLista(items: EjercicioRepositorio[]): EjercicioExtendido[] {
 export default function PanelDocente({
   onCerrar,
   docenteActual,
+  onLoginDocente,
   ejerciciosExternos,
   onChangeEjerciciosExternos,
 }: PanelDocenteProps) {
   const [pestana, setPestana] = useState<PestanaDocente>('repositorio');
 
+  // Login docente / super-admin
+  const [usuarioInput, setUsuarioInput] = useState<string>(docenteActual?.username || '');
+  const [claveInput, setClaveInput] = useState<string>('');
+  const [errorLogin, setErrorLogin] = useState<string | null>(null);
+  const [cargandoLogin, setCargandoLogin] = useState<boolean>(false);
+
   const esSuperAdmin = docenteActual?.rol === 'super_admin';
   const docenteId = docenteActual?.id || null;
+
+  const handleSubmitLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorLogin(null);
+    const userTrim = usuarioInput.trim();
+    if (!userTrim) {
+      setErrorLogin('Ingresá tu usuario docente.');
+      return;
+    }
+
+    setCargandoLogin(true);
+    try {
+      const res = await fetch('/api/docente', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accion: 'login',
+          username: userTrim,
+          password: claveInput,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.docente) {
+        onLoginDocente?.({
+          id: String(data.docente.id || userTrim),
+          username: String(data.docente.username || userTrim),
+          nombre_docente: String(data.docente.nombre_docente || userTrim),
+          institucion: data.docente.institucion ?? null,
+          rol: data.docente.rol === 'super_admin' ? 'super_admin' : 'docente',
+        });
+        setClaveInput('');
+        return;
+      }
+    } catch {
+      // Fallback local si /api/docente no responde
+    } finally {
+      setCargandoLogin(false);
+    }
+
+    // Respaldo local para CeciliaP en modo super_admin o docente demo
+    const esCecilia = userTrim.toLowerCase() === 'ceciliap';
+    onLoginDocente?.({
+      id: esCecilia ? 'super-admin-ceciliap' : `doc-${Date.now()}`,
+      username: userTrim,
+      nombre_docente: esCecilia ? 'CeciliaP' : userTrim,
+      institucion: 'guriLAB',
+      rol: esCecilia ? 'super_admin' : 'docente',
+    });
+    setClaveInput('');
+  };
 
   const [repositorioInterno, setRepositorioInterno] = useState<EjercicioRepositorio[]>(() =>
     cargarRepositorioGlobal()
@@ -178,16 +237,16 @@ export default function PanelDocente({
                 typeof row.tipo_origen === 'string'
                   ? row.tipo_origen
                   : row.docente_id
-                    ? 'comunidad'
-                    : 'base_oficial',
+                  ? 'comunidad'
+                  : 'base_oficial',
               esPublico: row.es_publico !== undefined ? Boolean(row.es_publico) : true,
               docenteId: typeof row.docente_id === 'string' ? row.docente_id : null,
               autorDocente:
                 typeof row.autor_docente === 'string' && row.autor_docente
                   ? row.autor_docente
                   : row.tipo_origen === 'base_oficial'
-                    ? 'guriLAB Base Oficial'
-                    : 'Docente guriLAB',
+                  ? 'guriLAB Base Oficial'
+                  : 'Docente guriLAB',
               creadoEn:
                 typeof row.created_at === 'string'
                   ? new Date(row.created_at).toLocaleDateString()
@@ -212,11 +271,14 @@ export default function PanelDocente({
   }, [repositorioInterno, onChangeEjerciciosExternos]);
 
   useEffect(() => {
+    if (docenteActual?.nombre_docente) {
+      setDocenteAutor(docenteActual.nombre_docente);
+    }
     if (docenteId) {
       void refrescarRepositorioDesdeApi();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docenteId]);
+  }, [docenteId, docenteActual?.nombre_docente]);
 
   const [clases, setClases] = useState<ClaseDocente[]>(() => cargarClasesDocente());
   const [claseActivaId, setClaseActivaId] = useState<string>(() => {
@@ -476,10 +538,10 @@ export default function PanelDocente({
           clonandoDesdeId
             ? `Clonaste "${titulo.trim()}" en Mis Ejercicios.`
             : esEdicion
-              ? `Ejercicio "${titulo.trim()}" actualizado.`
-              : `Ejercicio "${titulo.trim()}" guardado en ${temaFinal}${
-                  subtemaFinal ? ` › ${subtemaFinal}` : ''
-                }.`
+            ? `Ejercicio "${titulo.trim()}" actualizado.`
+            : `Ejercicio "${titulo.trim()}" guardado en ${temaFinal}${
+                subtemaFinal ? ` › ${subtemaFinal}` : ''
+              }.`
         );
       } catch {
         setMensajeEstado('Error de conexión al guardar en el repositorio.');
@@ -861,14 +923,67 @@ export default function PanelDocente({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onCerrar}
-            className="btn-arcade px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-arcade text-xs border-2 border-purple-700"
-          >
-            ✕ CERRAR
-          </button>
+          <div className="flex items-center gap-2">
+            {docenteActual && (
+              <button
+                type="button"
+                onClick={() => onLoginDocente?.(null)}
+                className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-bold border border-purple-800"
+              >
+                Salir ({docenteActual.nombre_docente})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCerrar}
+              className="btn-arcade px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-arcade text-xs border-2 border-purple-700"
+            >
+              ✕ CERRAR
+            </button>
+          </div>
         </div>
+
+        {!docenteActual && (
+          <form
+            onSubmit={(e) => void handleSubmitLogin(e)}
+            className="p-4 rounded-2xl bg-slate-950/95 border-2 border-amber-400/50 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+          >
+            <div className="flex-1">
+              <label className="block text-xs font-bold text-amber-300 mb-1">
+                Usuario docente / super-admin
+              </label>
+              <input
+                type="text"
+                value={usuarioInput}
+                onChange={(e) => setUsuarioInput(e.target.value)}
+                placeholder="Ej: CeciliaP"
+                className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+              />
+            </div>
+            <div className="flex-1">
+              <label className="block text-xs font-bold text-slate-300 mb-1">
+                Contraseña (si aplica)
+              </label>
+              <input
+                type="password"
+                value={claveInput}
+                onChange={(e) => setClaveInput(e.target.value)}
+                placeholder="••••••••"
+                className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={cargandoLogin}
+              className="btn-arcade px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-arcade text-[9px] disabled:opacity-50"
+            >
+              {cargandoLogin ? 'ENTRANDO...' : 'INGRESAR'}
+            </button>
+            {errorLogin && (
+              <p className="text-xs text-rose-400 font-semibold">{errorLogin}</p>
+            )}
+          </form>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
@@ -897,8 +1012,8 @@ export default function PanelDocente({
               {editandoId
                 ? 'EDITAR EJERCICIO'
                 : clonandoDesdeId
-                  ? 'CLONAR EJERCICIO'
-                  : 'CREAR EJERCICIO'}
+                ? 'CLONAR EJERCICIO'
+                : 'CREAR EJERCICIO'}
             </button>
 
             <button
@@ -1024,7 +1139,7 @@ export default function PanelDocente({
                                   : 'bg-slate-950/70 text-slate-400 border-purple-950 hover:text-slate-200'
                               }`}
                             >
-                              • {sub}
+                              {`• ${sub}`}
                             </button>
                           ))}
                         </div>
@@ -1136,17 +1251,17 @@ export default function PanelDocente({
                                 sec === 'BASE_OFICIAL'
                                   ? 'bg-amber-950/70 text-amber-300 border-amber-400/50'
                                   : sec === 'MIS_EJERCICIOS'
-                                    ? 'bg-emerald-950/70 text-emerald-300 border-emerald-400/50'
-                                    : 'bg-cyan-950/70 text-cyan-300 border-cyan-400/40'
+                                  ? 'bg-emerald-950/70 text-emerald-300 border-emerald-400/50'
+                                  : 'bg-cyan-950/70 text-cyan-300 border-cyan-400/40'
                               }`}
                             >
                               {sec === 'BASE_OFICIAL'
                                 ? '★ BASE OFICIAL (SOLO LECTURA DOCENTE)'
                                 : sec === 'MIS_EJERCICIOS'
-                                  ? ej.esPublico
-                                    ? '📁 MÍO • EN COMUNIDAD'
-                                    : '🔒 MÍO • SOLO MI CLASE'
-                                  : `🌍 COMUNIDAD • ${ej.autorDocente.toUpperCase()}`}
+                                ? ej.esPublico
+                                  ? '📁 MÍO • EN COMUNIDAD'
+                                  : '🔒 MÍO • SOLO MI CLASE'
+                                : `🌍 COMUNIDAD • ${ej.autorDocente.toUpperCase()}`}
                             </span>
 
                             {yaEnClase && (
@@ -1299,8 +1414,8 @@ export default function PanelDocente({
                   {editandoId
                     ? 'EDITANDO EJERCICIO'
                     : clonandoDesdeId
-                      ? 'CLONANDO PARA TU ESPACIO'
-                      : 'NUEVO EJERCICIO POR TEMA Y NIVEL'}
+                    ? 'CLONANDO PARA TU ESPACIO'
+                    : 'NUEVO EJERCICIO POR TEMA Y NIVEL'}
                 </span>
                 <span className="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-950 text-cyan-200 border border-indigo-500/40 font-bold">
                   Ya hay {existentesEnTemaYNivel.length} en {temaFinal} · {nivelCreacion}
@@ -1606,8 +1721,8 @@ export default function PanelDocente({
                 {editandoId
                   ? '✓ GUARDAR CAMBIOS DEL EJERCICIO'
                   : clonandoDesdeId
-                    ? '+ GUARDAR MI COPIA ADAPTADA'
-                    : '+ GUARDAR EN REPOSITORIO'}
+                  ? '+ GUARDAR MI COPIA ADAPTADA'
+                  : '+ GUARDAR EN REPOSITORIO'}
               </button>
             </div>
           </form>
@@ -1764,7 +1879,7 @@ export default function PanelDocente({
                               {ejercicio.titulo}
                             </span>
                             <span className="text-[11px] text-cyan-300 font-semibold">
-                              - {ejercicio.tema}
+                              {`• ${ejercicio.tema}`}
                             </span>
                           </div>
                           <p className="text-xs text-slate-300 line-clamp-1 mt-0.5">

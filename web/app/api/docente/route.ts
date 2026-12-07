@@ -98,7 +98,9 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { password_hash, ...docenteSeguro } = doc;
+      const { password_hash: _passwordHash, ...docenteSeguro } = doc;
+      void _passwordHash;
+
       return NextResponse.json({
         ok: true,
         docente: {
@@ -678,6 +680,13 @@ export async function POST(req: NextRequest) {
           body.solucion_principal !== undefined
             ? String(body.solucion_principal).trim()
             : actual.solucion_principal,
+        valor_numerico:
+          body.valor_numerico !== undefined
+            ? body.valor_numerico === '' || body.valor_numerico === null
+              ? null
+              : Number(body.valor_numerico)
+            : actual.valor_numerico,
+        unidad: body.unidad !== undefined ? String(body.unidad).trim() : actual.unidad,
         soluciones_posibles: solucionesPosibles,
         formas_alternativas: formasAlternativas,
         pista_1:

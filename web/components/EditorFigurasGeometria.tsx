@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 export type TipoElementoGeo =
   | 'cuadrado'
@@ -442,9 +442,20 @@ export default function EditorFigurasGeometria({
   const [imagenUrl, setImagenUrl] = useState<string | null>(null);
   const [mostrarBaseImagen, setMostrarBaseImagen] = useState<boolean>(true);
   const [opacidadBase, setOpacidadBase] = useState<number>(0.45);
+  const [copiadoSvg, setCopiadoSvg] = useState<boolean>(false);
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const limpio = svgInicial?.trim() || '';
+    if (limpio && elementos.length === 0) {
+      setSvgExternoOverride(limpio);
+    } else if (!limpio && elementos.length === 0) {
+      setSvgExternoOverride(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [svgInicial]);
 
   const seleccionado = useMemo(
     () => elementos.find((e) => e.id === seleccionadoId) || null,
@@ -479,12 +490,73 @@ export default function EditorFigurasGeometria({
     sincronizarElementos(next);
   };
 
+  const duplicarSeleccionado = () => {
+    if (!seleccionado) return;
+    const clon: ElementoGeo = {
+      ...seleccionado,
+      id: generarIdElementoGeo(),
+      x: Math.min(400, seleccionado.x + 18),
+      y: Math.min(240, seleccionado.y + 18),
+    };
+    const next = [...elementos, clon];
+    setSeleccionadoId(clon.id);
+    sincronizarElementos(next);
+  };
+
+  const moverCapaSeleccionado = (direccion: 'arriba' | 'abajo') => {
+    if (!seleccionadoId) return;
+    const idx = elementos.findIndex((e) => e.id === seleccionadoId);
+    if (idx === -1) return;
+    const targetIdx = direccion === 'arriba' ? idx + 1 : idx - 1;
+    if (targetIdx < 0 || targetIdx >= elementos.length) return;
+    const next = [...elementos];
+    const [item] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, item);
+    sincronizarElementos(next);
+  };
+
   const eliminarSeleccionado = () => {
     if (!seleccionadoId) return;
     const next = elementos.filter((el) => el.id !== seleccionadoId);
     setSeleccionadoId(next[next.length - 1]?.id || null);
     sincronizarElementos(next);
   };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!seleccionadoId || svgExternoOverride) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        eliminarSeleccionado();
+      } else if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowUp' ||
+        e.key === 'ArrowDown'
+      ) {
+        e.preventDefault();
+        const paso = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -paso : e.key === 'ArrowRight' ? paso : 0;
+        const dy = e.key === 'ArrowUp' ? -paso : e.key === 'ArrowDown' ? paso : 0;
+        const next = elementos.map((el) =>
+          el.id === seleccionadoId
+            ? {
+                ...el,
+                x: Number(Math.max(12, Math.min(408, el.x + dx)).toFixed(1)),
+                y: Number(Math.max(12, Math.min(248, el.y + dy)).toFixed(1)),
+              }
+            : el
+        );
+        sincronizarElementos(next);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seleccionadoId, svgExternoOverride, elementos]);
 
   const limpiarLienzo = () => {
     setElementos([]);
@@ -616,6 +688,17 @@ export default function EditorFigurasGeometria({
     reader.readAsDataURL(file);
   };
 
+  const copiarSvg = async () => {
+    if (!svgFinal) return;
+    try {
+      await navigator.clipboard.writeText(svgFinal);
+      setCopiadoSvg(true);
+      setTimeout(() => setCopiadoSvg(false), 1800);
+    } catch {
+      // Ignorar si el navegador bloquea el portapapeles
+    }
+  };
+
   const svgFinal =
     svgExternoOverride ?? (elementos.length > 0 ? construirSvgDesdeElementos(elementos) : '');
 
@@ -625,15 +708,40 @@ export default function EditorFigurasGeometria({
         <span className="font-arcade text-[8px] text-cyan-300">
           🎨 MÓDULO EDITOR DE FORMAS Y FIGURAS GEOMÉTRICAS
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {seleccionado && !svgExternoOverride && (
-            <button
-              type="button"
-              onClick={eliminarSeleccionado}
-              className="px-2.5 py-1 rounded bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-[11px] font-bold"
-            >
-              🗑 Borrar seleccionado
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={duplicarSeleccionado}
+                className="px-2.5 py-1 rounded bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-500/40 text-[11px] font-bold"
+              >
+                ⧉ Duplicar
+              </button>
+              <button
+                type="button"
+                onClick={() => moverCapaSeleccionado('abajo')}
+                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold"
+                title="Enviar atrás"
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                onClick={() => moverCapaSeleccionado('arriba')}
+                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold"
+                title="Traer al frente"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                onClick={eliminarSeleccionado}
+                className="px-2.5 py-1 rounded bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-[11px] font-bold"
+              >
+                🗑 Borrar seleccionado
+              </button>
+            </>
           )}
           {(elementos.length > 0 || svgExternoOverride || imagenUrl) && (
             <button
@@ -743,23 +851,23 @@ export default function EditorFigurasGeometria({
               </text>
             )}
 
-            {elementos.map((el, idx) => {
+            {elementos.map((el) => {
               const esSeleccionado = el.id === seleccionadoId;
               const { halfW, halfH } = obtenerCajaBase(el);
               const rotHandleY = -halfH - 18;
 
               return (
-                <g key={`${el.id}-${idx}`}>
+                <g key={el.id}>
                   <g
                     transform={`translate(${el.x.toFixed(1)}, ${el.y.toFixed(1)}) rotate(${el.rotacion}) scale(${el.escala})`}
                     opacity={el.opacidad ?? 1}
                     onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'mover')}
                     className="cursor-move"
                     dangerouslySetInnerHTML={{
-                      __html: renderElementoSvgString({ ...el, x: 0, y: 0, rotacion: 0, escala: 1 }, false).replace(
-                        /^<g[^>]*>|<\/g>$/g,
-                        ''
-                      ),
+                      __html: renderElementoSvgString(
+                        { ...el, x: 0, y: 0, rotacion: 0, escala: 1 },
+                        false
+                      ).replace(/^<g[^>]*>|<\/g>$/g, ''),
                     }}
                   />
 
@@ -1094,12 +1202,24 @@ export default function EditorFigurasGeometria({
           <summary className="cursor-pointer hover:text-cyan-300">
             Ver / copiar código SVG generado
           </summary>
-          <textarea
-            readOnly
-            rows={3}
-            value={svgFinal}
-            className="mt-1.5 w-full px-2.5 py-1.5 rounded bg-[#0d071c] border border-purple-900 text-slate-300 font-mono text-[10px]"
-          />
+          <div className="mt-1.5 space-y-1.5">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => void copiarSvg()}
+                disabled={!svgFinal}
+                className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-cyan-500/40 text-[10px] font-bold disabled:opacity-40"
+              >
+                {copiadoSvg ? '✓ Copiado' : 'Copiar SVG'}
+              </button>
+            </div>
+            <textarea
+              readOnly
+              rows={3}
+              value={svgFinal}
+              className="w-full px-2.5 py-1.5 rounded bg-[#0d071c] border border-purple-900 text-slate-300 font-mono text-[10px]"
+            />
+          </div>
         </details>
       </div>
     </div>

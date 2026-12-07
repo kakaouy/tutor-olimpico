@@ -14,7 +14,11 @@ import {
 } from '@/lib/bancoDocenteStorage';
 import ArcadeBackdrop, { BiomaTipo } from './ArcadeBackdrop';
 import ZonaEntrenamientoGeometria from './ZonaEntrenamientoGeometria';
-import PanelDocente from './PanelDocente';
+import PanelDocente, {
+  RolDocenteSesion,
+  SesionDocenteActiva,
+} from './PanelDocente';
+import PanelSuperAdmin from './PanelSuperAdmin';
 import {
   SpriteTito,
   SpriteMira,
@@ -214,6 +218,8 @@ export default function GalaxiaPlanetaPoligono({
   const [menuIzqAbierto, setMenuIzqAbierto] = useState<boolean>(false);
   const [menuDerAbierto, setMenuDerAbierto] = useState<boolean>(false);
   const [panelDocenteAbierto, setPanelDocenteAbierto] = useState<boolean>(false);
+  const [superAdminAbierto, setSuperAdminAbierto] = useState<boolean>(false);
+  const [docenteSesion, setDocenteSesion] = useState<SesionDocenteActiva | null>(null);
 
   const [repositorioGlobal, setRepositorioGlobal] = useState<EjercicioRepositorio[]>(() =>
     cargarRepositorioGlobal()
@@ -320,6 +326,14 @@ export default function GalaxiaPlanetaPoligono({
       if (guardadoNube) {
         setPerfilExplorador(JSON.parse(guardadoNube));
       }
+
+      const guardadoDocente = localStorage.getItem('gurilab_sesion_docente');
+      if (guardadoDocente) {
+        const parsedDoc = JSON.parse(guardadoDocente);
+        if (parsedDoc?.rol === 'super_admin' || parsedDoc?.rol === 'docente') {
+          setDocenteSesion(parsedDoc as SesionDocenteActiva);
+        }
+      }
     } catch {
       // ignorar
     }
@@ -341,6 +355,20 @@ export default function GalaxiaPlanetaPoligono({
       // ignorar
     }
   }, [nombreJugador, gradoSeleccionado, avatarNino, progresoIslas, cartasDesbloqueadas]);
+
+  const handleSesionDocente = (sesion: SesionDocenteActiva | null) => {
+    setDocenteSesion(sesion);
+    try {
+      if (sesion) {
+        localStorage.setItem('gurilab_sesion_docente', JSON.stringify(sesion));
+      } else {
+        localStorage.removeItem('gurilab_sesion_docente');
+        setSuperAdminAbierto(false);
+      }
+    } catch {
+      // ignorar
+    }
+  };
 
   const handleLoginExitoso = (perfil: PerfilExplorador, progresoDb?: any[]) => {
     setPerfilExplorador(perfil);
@@ -1045,8 +1073,9 @@ export default function GalaxiaPlanetaPoligono({
               </div>
             </div>
 
-            <div className="pt-1">
+            <div className="pt-1 space-y-2">
               <button
+                type="button"
                 onClick={() => {
                   setMenuDerAbierto(false);
                   setPanelDocenteAbierto(true);
@@ -1056,6 +1085,22 @@ export default function GalaxiaPlanetaPoligono({
                 <span className="font-bold">6. 🎓 Perfil y Panel Docente</span>
                 <span className="font-arcade text-[8px] text-amber-300">DOCENTE ▶</span>
               </button>
+
+              {docenteSesion?.rol === 'super_admin' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuDerAbierto(false);
+                    setSuperAdminAbierto(true);
+                  }}
+                  className="w-full p-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-600 flex items-center justify-between text-xs text-neutral-100"
+                >
+                  <span className="font-bold">
+                    7. 🛠️ Modo Super-Admin ({docenteSesion.nombre_docente})
+                  </span>
+                  <span className="text-[10px] font-mono text-neutral-300">ADMIN ▶</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -2297,20 +2342,22 @@ export default function GalaxiaPlanetaPoligono({
 
       {panelDocenteAbierto && (
         <PanelDocente
-          docenteActual={
-            perfilExplorador
-              ? {
-                  id: perfilExplorador.id,
-                  username: perfilExplorador.username,
-                  nombre_docente: perfilExplorador.apodo_juego || perfilExplorador.username,
-                  institucion: perfilExplorador.escuela_colegio || null,
-                  rol: 'docente',
-                }
-              : null
-          }
+          docenteActual={docenteSesion}
+          onLoginDocente={handleSesionDocente}
           ejerciciosExternos={repositorioGlobal}
           onChangeEjerciciosExternos={setRepositorioGlobal}
           onCerrar={() => setPanelDocenteAbierto(false)}
+        />
+      )}
+
+      {superAdminAbierto && docenteSesion?.rol === 'super_admin' && (
+        <PanelSuperAdmin
+          adminNombre={docenteSesion.nombre_docente || 'CeciliaP'}
+          adminId={docenteSesion.id}
+          ejerciciosExternos={repositorioGlobal}
+          onChangeEjerciciosExternos={setRepositorioGlobal}
+          clasesExternas={clasesDocente}
+          onCerrar={() => setSuperAdminAbierto(false)}
         />
       )}
     </div>

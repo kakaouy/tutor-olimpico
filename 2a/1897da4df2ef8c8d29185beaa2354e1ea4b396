@@ -1,0 +1,17 @@
+web/components/PanelDocente.tsx
+  h_978362ea3daf54 4,173,182,371,382,405,426,432,829,898-903,920,924,931-936
+web/components/EditorFigurasGeometria.tsx
+  h_978362ea3daf54 75,94,113,132,151,170,189,208,210,228-229,246-248,266-268,310-311,313-314,396-398,403,442,612,633,677-681,686-693,832,873-876,884-886,888-907,926,940-944,949,953,958,960-968,970-971,978
+  h_978362ea3daf54 945-948,969
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2a1897da4df2ef8c8d29185beaa2354e1ea4b396",
+  "prompts": {},
+  "humans": {
+    "h_978362ea3daf54": {
+      "author": "ceciliapaciel <cecilia.paciel@pedidosya.com>"
+    }
+  }
+}

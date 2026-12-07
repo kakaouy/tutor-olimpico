@@ -17,6 +17,20 @@ function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(hashBuffer, keyBuffer);
 }
 
+async function obtenerDocenteConRol(
+  supabaseAdmin: ReturnType<typeof getSupabaseAdmin>,
+  docenteId: string
+) {
+  const { data, error } = await supabaseAdmin
+    .from('docentes')
+    .select('id, username, nombre_docente, email_docente, institucion, rol')
+    .eq('id', docenteId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return data;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabaseAdmin = getSupabaseAdmin();
@@ -54,8 +68,9 @@ export async function POST(req: NextRequest) {
           nombre_docente: nombreDocente,
           email_docente: body.email_docente?.trim().toLowerCase() || null,
           institucion: body.institucion?.trim() || null,
+          rol: 'docente',
         })
-        .select('id, username, nombre_docente, email_docente, institucion')
+        .select('id, username, nombre_docente, email_docente, institucion, rol')
         .single();
 
       if (error) {
@@ -84,7 +99,13 @@ export async function POST(req: NextRequest) {
       }
 
       const { password_hash, ...docenteSeguro } = doc;
-      return NextResponse.json({ ok: true, docente: docenteSeguro });
+      return NextResponse.json({
+        ok: true,
+        docente: {
+          ...docenteSeguro,
+          rol: docenteSeguro.rol || 'docente',
+        },
+      });
     }
 
     // 3. OBTENER DASHBOARD COMPLETO DEL DOCENTE
@@ -93,6 +114,8 @@ export async function POST(req: NextRequest) {
       if (!docenteId) {
         return NextResponse.json({ error: 'Falta docente_id.' }, { status: 400 });
       }
+
+      const docenteActual = await obtenerDocenteConRol(supabaseAdmin, docenteId);
 
       const { data: clases } = await supabaseAdmin
         .from('clases_grupos')
@@ -151,6 +174,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         ok: true,
+        rol: docenteActual?.rol || 'docente',
         clases: listaClases,
         alumnos: listaAlumnos,
         intentos,
@@ -334,8 +358,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // 8. LISTAR REPOSITORIO DE EJERCICIOS CON ESTADÍSTICAS REALES
+    // 8. LISTAR REPOSITORIO DE EJERCICIOS CON VISIBILIDAD, PERMISOS Y ESTADÍSTICAS
     if (accion === 'listar_repositorio') {
+      const docenteSolicitanteId = String(body.docente_id || '').trim();
+      const docenteActual = docenteSolicitanteId
+        ? await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId)
+        : null;
+      const esSuperAdmin = docenteActual?.rol === 'super_admin';
+
       const { data: repo } = await supabaseAdmin
         .from('repositorio_ejercicios')
         .select('*')
@@ -350,11 +380,18 @@ export async function POST(req: NextRequest) {
         .from('feedback_nino')
         .select('id, tema, percepcion_dificultad');
 
-      const ejerciciosBase = repo || [];
+      const ejerciciosVisibles = (repo || []).filter((ej) => {
+        if (esSuperAdmin) return true;
+        const esBaseOficial = ej.tipo_origen === 'base_oficial';
+        const esPublicoComunidad = Boolean(ej.es_publico);
+        const esPropio = Boolean(docenteSolicitanteId && ej.docente_id === docenteSolicitanteId);
+        return esBaseOficial || esPublicoComunidad || esPropio;
+      });
+
       const intentosList = allIntentos || [];
       const feedbackList = allFeedback || [];
 
-      const enriquecidos = ejerciciosBase.map((ej) => {
+      const enriquecidos = ejerciciosVisibles.map((ej) => {
         const intentosDelEj = intentosList.filter(
           (i) =>
             i.ejercicio_repo_id === ej.id ||
@@ -390,8 +427,21 @@ export async function POST(req: NextRequest) {
           dificil: feedbacksTema.filter((f) => f.percepcion_dificultad === 'dificil').length,
         };
 
+        const esBaseOficial = ej.tipo_origen === 'base_oficial';
+        const esPropio = Boolean(docenteSolicitanteId && ej.docente_id === docenteSolicitanteId);
+        const puedeEditar = esSuperAdmin || (!esBaseOficial && esPropio);
+
         return {
           ...ej,
+          tipo_origen: ej.tipo_origen || (ej.docente_id ? 'comunidad' : 'base_oficial'),
+          es_publico: ej.es_publico !== undefined ? Boolean(ej.es_publico) : true,
+          permisos: {
+            puede_editar: puedeEditar,
+            puede_compartir_comunidad: !esBaseOficial && (esPropio || esSuperAdmin),
+            puede_clonar: true,
+            es_propio: esPropio,
+            es_base_oficial: esBaseOficial,
+          },
           estadisticas: {
             veces_realizado: totalVeces,
             veces_resuelto_bien: totalBien,
@@ -402,15 +452,20 @@ export async function POST(req: NextRequest) {
         };
       });
 
-      return NextResponse.json({ ok: true, ejercicios: enriquecidos });
+      return NextResponse.json({
+        ok: true,
+        rol: docenteActual?.rol || 'docente',
+        ejercicios: enriquecidos,
+      });
     }
 
-    // 9. CREAR EJERCICIO EN EL REPOSITORIO POR TEMA Y PROCEDENCIA
+    // 9. CREAR EJERCICIO EN EL REPOSITORIO POR TEMA, NIVEL Y ORIGEN
     if (accion === 'crear_ejercicio_repo') {
       const titulo = String(body.titulo || '').trim();
       const enunciado = String(body.enunciado || '').trim();
       const tema = String(body.tema || '').trim();
       const solucionPrincipal = String(body.solucion_principal || '').trim();
+      const docenteId = body.docente_id ? String(body.docente_id).trim() : null;
 
       if (!titulo || !enunciado || !tema || !solucionPrincipal) {
         return NextResponse.json(
@@ -419,9 +474,22 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const docenteActual = docenteId
+        ? await obtenerDocenteConRol(supabaseAdmin, docenteId)
+        : null;
+      const esSuperAdmin = docenteActual?.rol === 'super_admin';
+
+      const tipoOrigen: 'base_oficial' | 'comunidad' =
+        esSuperAdmin && body.tipo_origen === 'base_oficial' ? 'base_oficial' : 'comunidad';
+
+      const esPublico = tipoOrigen === 'base_oficial' ? true : Boolean(body.es_publico);
+
       const codigoEjercicio =
         String(body.codigo_ejercicio || '').trim().toUpperCase() ||
-        `GURI-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
+        `${tipoOrigen === 'base_oficial' ? 'BASE' : 'GURI'}-${Math.random()
+          .toString(36)
+          .substring(2, 7)
+          .toUpperCase()}`;
 
       let solucionesPosibles = Array.isArray(body.soluciones_posibles)
         ? body.soluciones_posibles
@@ -460,6 +528,7 @@ export async function POST(req: NextRequest) {
           codigo_ejercicio: codigoEjercicio,
           mundo_id: body.mundo_id || 'poligono',
           tema,
+          subtema: body.subtema?.trim() || null,
           titulo,
           enunciado,
           recurso_tipo: body.recurso_tipo || 'generado_por_prompt',
@@ -476,8 +545,12 @@ export async function POST(req: NextRequest) {
           formas_alternativas: formasAlternativas,
           pista_1: body.pista_1?.trim() || null,
           pista_2: body.pista_2?.trim() || null,
-          autor_docente: body.autor_docente?.trim() || null,
-          docente_id: body.docente_id || null,
+          autor_docente:
+            body.autor_docente?.trim() || docenteActual?.nombre_docente || null,
+          docente_id: tipoOrigen === 'base_oficial' ? null : docenteId,
+          tipo_origen: tipoOrigen,
+          es_publico: esPublico,
+          clonado_de_id: body.clonado_de_id || null,
           instancia_olimpica: body.instancia_olimpica?.trim() || null,
           fundacion_organizacion: body.fundacion_organizacion?.trim() || null,
           preparador: body.preparador?.trim() || null,
@@ -496,17 +569,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, ejercicio: creado });
     }
 
-    // 10. EDITAR EJERCICIO EXISTENTE DEL REPOSITORIO (SEGÚN DOCENTE)
+    // 10. EDITAR O CLONAR EJERCICIO EXISTENTE DEL REPOSITORIO
     if (accion === 'editar_ejercicio_repo') {
       const id = String(body.id || '').trim();
       const docenteSolicitanteId = String(body.docente_id || '').trim();
 
       if (!id || !docenteSolicitanteId) {
         return NextResponse.json(
-          { error: 'Falta el id del ejercicio o el docente que solicita la edición.' },
+          { error: 'Falta el id del ejercicio o el docente que solicita la acción.' },
           { status: 400 }
         );
       }
+
+      const docenteActual = await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId);
+      const esSuperAdmin = docenteActual?.rol === 'super_admin';
 
       const { data: actual, error: errFetch } = await supabaseAdmin
         .from('repositorio_ejercicios')
@@ -521,18 +597,30 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const esAutor = actual.docente_id && actual.docente_id === docenteSolicitanteId;
-      const sinAutorAsignado = !actual.docente_id;
+      const esBaseOficial = actual.tipo_origen === 'base_oficial';
+      const esAutor = Boolean(actual.docente_id && actual.docente_id === docenteSolicitanteId);
       const guardarComoCopia = Boolean(body.guardar_como_copia);
 
-      if (!esAutor && !sinAutorAsignado && !guardarComoCopia) {
-        return NextResponse.json(
-          {
-            error:
-              'Este ejercicio pertenece a otro docente. Podés usar "Guardar como mi copia" para crear tu versión editable.',
-          },
-          { status: 403 }
-        );
+      if (!guardarComoCopia) {
+        if (esBaseOficial && !esSuperAdmin) {
+          return NextResponse.json(
+            {
+              error:
+                'Los ejercicios Base Oficiales solo puede modificarlos un super-admin. Usá "Clonar a mis ejercicios" para crear tu versión.',
+            },
+            { status: 403 }
+          );
+        }
+
+        if (!esBaseOficial && !esAutor && !esSuperAdmin) {
+          return NextResponse.json(
+            {
+              error:
+                'Este ejercicio pertenece a otro docente. Podés usar "Clonar a mis ejercicios" para crear tu propia copia editable.',
+            },
+            { status: 403 }
+          );
+        }
       }
 
       let solucionesPosibles = Array.isArray(body.soluciones_posibles)
@@ -568,6 +656,8 @@ export async function POST(req: NextRequest) {
 
       const payloadCampos = {
         tema: body.tema !== undefined ? String(body.tema).trim() : actual.tema,
+        subtema:
+          body.subtema !== undefined ? String(body.subtema).trim() || null : actual.subtema,
         titulo: body.titulo !== undefined ? String(body.titulo).trim() : actual.titulo,
         enunciado: body.enunciado !== undefined ? String(body.enunciado).trim() : actual.enunciado,
         recurso_tipo:
@@ -623,7 +713,7 @@ export async function POST(req: NextRequest) {
       };
 
       if (guardarComoCopia) {
-        const codigoCopia = `${actual.codigo_ejercicio}-COPIA-${Math.random()
+        const codigoCopia = `${actual.codigo_ejercicio}-CLON-${Math.random()
           .toString(36)
           .substring(2, 5)
           .toUpperCase()}`;
@@ -635,6 +725,10 @@ export async function POST(req: NextRequest) {
             codigo_ejercicio: codigoCopia,
             mundo_id: actual.mundo_id || 'poligono',
             docente_id: docenteSolicitanteId,
+            autor_docente: docenteActual?.nombre_docente || actual.autor_docente || null,
+            tipo_origen: 'comunidad',
+            es_publico: body.es_publico !== undefined ? Boolean(body.es_publico) : false,
+            clonado_de_id: actual.id,
             veces_realizado: 0,
             veces_resuelto_bien: 0,
             activo: true,
@@ -649,11 +743,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ ok: true, ejercicio: copia, esCopia: true });
       }
 
+      const nuevoEsPublico = esBaseOficial
+        ? true
+        : body.es_publico !== undefined
+          ? Boolean(body.es_publico)
+          : Boolean(actual.es_publico);
+
       const { data: actualizado, error: errUpdate } = await supabaseAdmin
         .from('repositorio_ejercicios')
         .update({
           ...payloadCampos,
-          docente_id: actual.docente_id || docenteSolicitanteId,
+          es_publico: nuevoEsPublico,
+          docente_id: esBaseOficial ? null : actual.docente_id || docenteSolicitanteId,
         })
         .eq('id', id)
         .select('*')
@@ -664,6 +765,63 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json({ ok: true, ejercicio: actualizado, esCopia: false });
+    }
+
+    // 11. COMPARTIR CON LA COMUNIDAD O DEJAR PRIVADO PARA LA CLASE
+    if (accion === 'alternar_publico_repo') {
+      const id = String(body.id || '').trim();
+      const docenteSolicitanteId = String(body.docente_id || '').trim();
+
+      if (!id || !docenteSolicitanteId) {
+        return NextResponse.json(
+          { error: 'Faltan id del ejercicio o docente_id.' },
+          { status: 400 }
+        );
+      }
+
+      const docenteActual = await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId);
+      const esSuperAdmin = docenteActual?.rol === 'super_admin';
+
+      const { data: actual } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .select('id, docente_id, tipo_origen, es_publico')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (!actual) {
+        return NextResponse.json({ error: 'Ejercicio no encontrado.' }, { status: 404 });
+      }
+
+      if (actual.tipo_origen === 'base_oficial') {
+        return NextResponse.json(
+          { error: 'Los ejercicios Base Oficiales siempre están disponibles en el catálogo.' },
+          { status: 400 }
+        );
+      }
+
+      const esAutor = Boolean(actual.docente_id && actual.docente_id === docenteSolicitanteId);
+      if (!esAutor && !esSuperAdmin) {
+        return NextResponse.json(
+          { error: 'Solo el autor del ejercicio puede cambiar si se comparte con la comunidad.' },
+          { status: 403 }
+        );
+      }
+
+      const nextPublico =
+        body.es_publico !== undefined ? Boolean(body.es_publico) : !actual.es_publico;
+
+      const { data: actualizado, error } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .update({ es_publico: nextPublico })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true, ejercicio: actualizado });
     }
 
     return NextResponse.json({ error: 'Acción no válida.' }, { status: 400 });

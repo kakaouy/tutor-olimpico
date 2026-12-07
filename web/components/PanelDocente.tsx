@@ -13,54 +13,195 @@ import {
   ModoAsignacionClase,
 } from '@/lib/bancoDocenteStorage';
 
+interface DocenteSesion {
+  id: string;
+  username: string;
+  nombre_docente: string;
+  institucion?: string | null;
+  rol?: 'super_admin' | 'docente' | string;
+}
+
+interface PermisosEjercicio {
+  puede_editar?: boolean;
+  puede_compartir_comunidad?: boolean;
+  puede_clonar?: boolean;
+  es_propio?: boolean;
+  es_base_oficial?: boolean;
+}
+
+interface EjercicioExtendido extends EjercicioRepositorio {
+  subtema?: string;
+  nivelOlimpiada?: string;
+  dificultad?: string;
+  tipoOrigen?: 'base_oficial' | 'comunidad' | string;
+  esPublico?: boolean;
+  docenteId?: string | null;
+  permisos?: PermisosEjercicio;
+}
+
 interface PanelDocenteProps {
   onCerrar: () => void;
-  /** Props opcionales si el padre también pasa repositorio externo */
+  docenteActual?: DocenteSesion | null;
   ejerciciosExternos?: EjercicioRepositorio[];
   onChangeEjerciciosExternos?: React.Dispatch<React.SetStateAction<EjercicioRepositorio[]>>;
 }
 
-type PestanaDocente = 'crear' | 'repositorio' | 'clases';
+type PestanaDocente = 'repositorio' | 'crear' | 'clases';
+type SeccionArbol = 'TODOS' | 'BASE_OFICIAL' | 'COMUNIDAD' | 'MIS_EJERCICIOS';
 
-const TEMAS_BASE = [
-  'Ángulos y triángulos',
-  'Perímetros y áreas',
-  'Figuras compuestas',
-  'Círculos y sectores',
-  'Simetría y transformaciones',
-  'Cuerpos 3D y volumen',
-];
+const ESTRUCTURA_TEMAS: Record<string, string[]> = {
+  'Ángulos y triángulos': [
+    'Suma de ángulos interiores',
+    'Triángulos isósceles y equiláteros',
+    'Lados divididos y proporciones',
+    'Ángulos exteriores y paralelas',
+  ],
+  'Perímetros y áreas': [
+    'Cuadrados y rectángulos',
+    'Áreas sombreadas',
+    'Descomposición y recorte',
+    'Relación base-altura',
+  ],
+  'Figuras compuestas': [
+    'Combinación de polígonos',
+    'Regiones con semicírculos o arcos',
+    'Completar o restar figuras',
+  ],
+  'Círculos y sectores': [
+    'Longitud y perímetro circular',
+    'Sectores y semicírculos',
+    'Tangencias y radios',
+  ],
+  'Simetría y transformaciones': [
+    'Simetría axial y central',
+    'Giros y rotaciones',
+    'Traslaciones y teselados',
+  ],
+  'Cuerpos 3D y volumen': [
+    'Prismas y cubos',
+    'Desarrollos planos',
+    'Volumen y capacidad',
+  ],
+};
+
+const NIVELES_FILTRO = ['TODOS', 'IA', 'IB', 'IC', 'II', 'III'];
+const NIVELES_CREACION = ['IA', 'IB', 'IC', 'II', 'III'];
+
+function normalizarLista(items: EjercicioRepositorio[]): EjercicioExtendido[] {
+  return items.map((item) => ({ ...(item as EjercicioExtendido) }));
+}
 
 export default function PanelDocente({
   onCerrar,
+  docenteActual,
   ejerciciosExternos,
   onChangeEjerciciosExternos,
 }: PanelDocenteProps) {
-  const [pestana, setPestana] = useState<PestanaDocente>('crear');
+  const [pestana, setPestana] = useState<PestanaDocente>('repositorio');
 
-  // Repositorio compartido entre todos los docentes
+  const esSuperAdmin = docenteActual?.rol === 'super_admin';
+  const docenteId = docenteActual?.id || null;
+
   const [repositorioInterno, setRepositorioInterno] = useState<EjercicioRepositorio[]>(() =>
     cargarRepositorioGlobal()
   );
+  const [cargandoRepo, setCargandoRepo] = useState<boolean>(false);
 
-  const repositorio = ejerciciosExternos ?? repositorioInterno;
+  const repositorio: EjercicioExtendido[] = useMemo(
+    () => normalizarLista(ejerciciosExternos ?? repositorioInterno),
+    [ejerciciosExternos, repositorioInterno]
+  );
 
   const setRepositorio = (
     updater:
-      | EjercicioRepositorio[]
-      | ((prev: EjercicioRepositorio[]) => EjercicioRepositorio[])
+      | EjercicioExtendido[]
+      | ((prev: EjercicioExtendido[]) => EjercicioExtendido[])
   ) => {
     if (onChangeEjerciciosExternos) {
-      onChangeEjerciciosExternos(updater as React.SetStateAction<EjercicioRepositorio[]>);
+      onChangeEjerciciosExternos((prev) => {
+        const prevExt = normalizarLista(prev);
+        return typeof updater === 'function' ? updater(prevExt) : updater;
+      });
     } else {
       setRepositorioInterno((prev) => {
-        const next =
-          typeof updater === 'function'
-            ? (updater as (p: EjercicioRepositorio[]) => EjercicioRepositorio[])(prev)
-            : updater;
+        const prevExt = normalizarLista(prev);
+        const next = typeof updater === 'function' ? updater(prevExt) : updater;
         guardarRepositorioGlobal(next);
         return next;
       });
+    }
+  };
+
+  const refrescarRepositorioDesdeApi = async () => {
+    if (!docenteId) return;
+    setCargandoRepo(true);
+    try {
+      const res = await fetch('/api/docente', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accion: 'listar_repositorio',
+          docente_id: docenteId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Array.isArray(data.ejercicios)) {
+        const normalizados: EjercicioExtendido[] = data.ejercicios.map(
+          (row: Record<string, unknown>) => {
+            const formasAlt = Array.isArray(row.formas_alternativas)
+              ? (row.formas_alternativas as Array<{ razonamiento?: string }>)
+              : [];
+            return {
+              id: String(row.id || `repo-${Date.now()}`),
+              tema: String(row.tema || 'Perímetros y áreas'),
+              subtema: typeof row.subtema === 'string' ? row.subtema : '',
+              nivelOlimpiada: String(row.nivel_olimpiada || 'IC'),
+              dificultad: String(row.dificultad_declarada || 'Media'),
+              titulo: String(row.titulo || ''),
+              enunciado: String(row.enunciado || ''),
+              respuesta:
+                row.valor_numerico !== null && row.valor_numerico !== undefined
+                  ? String(row.valor_numerico)
+                  : String(row.solucion_principal || ''),
+              unidad: typeof row.unidad === 'string' && row.unidad ? row.unidad : undefined,
+              solucionExplicada: String(row.solucion_principal || ''),
+              solucionAlternativa: formasAlt[0]?.razonamiento || undefined,
+              pistas: [row.pista_1, row.pista_2].filter(
+                (p): p is string => typeof p === 'string' && p.trim().length > 0
+              ),
+              svgCode:
+                typeof row.recurso_descripcion === 'string' && row.recurso_descripcion
+                  ? row.recurso_descripcion
+                  : undefined,
+              esBase: row.tipo_origen === 'base_oficial',
+              tipoOrigen:
+                typeof row.tipo_origen === 'string'
+                  ? row.tipo_origen
+                  : row.docente_id
+                    ? 'comunidad'
+                    : 'base_oficial',
+              esPublico: row.es_publico !== undefined ? Boolean(row.es_publico) : true,
+              docenteId: typeof row.docente_id === 'string' ? row.docente_id : null,
+              autorDocente:
+                typeof row.autor_docente === 'string' && row.autor_docente
+                  ? row.autor_docente
+                  : row.tipo_origen === 'base_oficial'
+                    ? 'guriLAB Base Oficial'
+                    : 'Docente guriLAB',
+              creadoEn:
+                typeof row.created_at === 'string'
+                  ? new Date(row.created_at).toLocaleDateString()
+                  : new Date().toLocaleDateString(),
+              permisos: (row.permisos as PermisosEjercicio) || undefined,
+            };
+          }
+        );
+        setRepositorio(normalizados);
+      }
+    } catch {
+      // Mantiene respaldo local si no hay conexión
+    } finally {
+      setCargandoRepo(false);
     }
   };
 
@@ -70,7 +211,13 @@ export default function PanelDocente({
     }
   }, [repositorioInterno, onChangeEjerciciosExternos]);
 
-  // Clases y alumnos gestionados por docentes
+  useEffect(() => {
+    if (docenteId) {
+      void refrescarRepositorioDesdeApi();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docenteId]);
+
   const [clases, setClases] = useState<ClaseDocente[]>(() => cargarClasesDocente());
   const [claseActivaId, setClaseActivaId] = useState<string>(() => {
     const iniciales = cargarClasesDocente();
@@ -86,10 +233,31 @@ export default function PanelDocente({
     [clases, claseActivaId]
   );
 
-  // Formulario de creación de ejercicio por tema (sin misión obligatoria)
-  const [docenteAutor, setDocenteAutor] = useState<string>('Docente guriLAB');
-  const [temaSeleccionado, setTemaSeleccionado] = useState<string>(TEMAS_BASE[0]);
+  const [seccionArbol, setSeccionArbol] = useState<SeccionArbol>('TODOS');
+  const [temaArbol, setTemaArbol] = useState<string>('TODOS');
+  const [subtemaArbol, setSubtemaArbol] = useState<string>('TODOS');
+  const [nivelFiltro, setNivelFiltro] = useState<string>('TODOS');
+  const [busquedaRepo, setBusquedaRepo] = useState<string>('');
+
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [clonandoDesdeId, setClonandoDesdeId] = useState<string | null>(null);
+  const [docenteAutor, setDocenteAutor] = useState<string>(
+    docenteActual?.nombre_docente || 'Docente guriLAB'
+  );
+  const [origenCreacion, setOrigenCreacion] = useState<'base_oficial' | 'comunidad'>(
+    'comunidad'
+  );
+  const [compartirComunidad, setCompartirComunidad] = useState<boolean>(false);
+  const [nivelCreacion, setNivelCreacion] = useState<string>('IC');
+  const [dificultadCreacion, setDificultadCreacion] = useState<string>('Media');
+  const [temaSeleccionado, setTemaSeleccionado] = useState<string>(
+    Object.keys(ESTRUCTURA_TEMAS)[0]
+  );
   const [temaNuevo, setTemaNuevo] = useState<string>('');
+  const [subtemaSeleccionado, setSubtemaSeleccionado] = useState<string>(
+    ESTRUCTURA_TEMAS[Object.keys(ESTRUCTURA_TEMAS)[0]][0]
+  );
+  const [subtemaNuevo, setSubtemaNuevo] = useState<string>('');
   const [titulo, setTitulo] = useState<string>('');
   const [enunciado, setEnunciado] = useState<string>('');
   const [respuesta, setRespuesta] = useState<string>('');
@@ -102,33 +270,153 @@ export default function PanelDocente({
   const [mostrarEditorSvgManual, setMostrarEditorSvgManual] = useState<boolean>(false);
   const [mensajeEstado, setMensajeEstado] = useState<string | null>(null);
 
-  // Filtros del repositorio global
-  const [filtroTemaRepo, setFiltroTemaRepo] = useState<string>('TODOS');
-  const [filtroOrigenRepo, setFiltroOrigenRepo] = useState<'TODOS' | 'BASE' | 'DOCENTES'>('TODOS');
-  const [busquedaRepo, setBusquedaRepo] = useState<string>('');
-
-  // Selección rápida al asignar un ejercicio del repositorio a la clase activa
   const [modoPorEjercicio, setModoPorEjercicio] = useState<
     Record<string, ModoAsignacionClase>
   >({});
   const [islaPorEjercicio, setIslaPorEjercicio] = useState<Record<string, number>>({});
 
-  // Nueva clase y vinculación de alumnos
   const [nuevaClaseNombre, setNuevaClaseNombre] = useState<string>('');
   const [nuevaClaseCodigo, setNuevaClaseCodigo] = useState<string>('');
   const [nuevoAlumnoNombre, setNuevoAlumnoNombre] = useState<string>('');
 
-  const temasDisponibles = useMemo(() => {
-    const set = new Set<string>([
-      ...TEMAS_BASE,
-      ...repositorio.map((e) => e.tema).filter(Boolean),
-    ]);
-    return Array.from(set);
+  const mapaTemasYSubtemas = useMemo(() => {
+    const map: Record<string, Set<string>> = {};
+    Object.entries(ESTRUCTURA_TEMAS).forEach(([t, subs]) => {
+      map[t] = new Set(subs);
+    });
+    repositorio.forEach((ej: EjercicioExtendido) => {
+      if (!ej.tema) return;
+      if (!map[ej.tema]) map[ej.tema] = new Set();
+      const subActual = ej.subtema;
+      if (subActual) {
+        map[ej.tema].add(subActual);
+      }
+    });
+    return map;
   }, [repositorio]);
 
-  const temaFinal = (temaNuevo.trim() || temaSeleccionado).trim();
+  const temasDisponibles = useMemo(
+    () => Object.keys(mapaTemasYSubtemas),
+    [mapaTemasYSubtemas]
+  );
 
-  const handleGuardarEnRepositorio = (e: React.FormEvent) => {
+  const subtemasDelTemaForm = useMemo(() => {
+    const set = mapaTemasYSubtemas[temaSeleccionado] || new Set<string>();
+    return Array.from(set);
+  }, [mapaTemasYSubtemas, temaSeleccionado]);
+
+  const temaFinal = (temaNuevo.trim() || temaSeleccionado).trim();
+  const subtemaFinal = (subtemaNuevo.trim() || subtemaSeleccionado || '').trim();
+
+  const existentesEnTemaYNivel = useMemo(() => {
+    return repositorio.filter(
+      (ej: EjercicioExtendido) =>
+        ej.tema === temaFinal &&
+        (!nivelCreacion || (ej.nivelOlimpiada || 'IC') === nivelCreacion)
+    );
+  }, [repositorio, temaFinal, nivelCreacion]);
+
+  const clasificarOrigenEjercicio = (
+    ej: EjercicioExtendido
+  ): 'BASE_OFICIAL' | 'COMUNIDAD' | 'MIS_EJERCICIOS' => {
+    const esPropio = Boolean(docenteId && ej.docenteId && ej.docenteId === docenteId);
+    if (esPropio && ej.tipoOrigen !== 'base_oficial') return 'MIS_EJERCICIOS';
+    if (ej.esBase || ej.tipoOrigen === 'base_oficial') return 'BASE_OFICIAL';
+    return 'COMUNIDAD';
+  };
+
+  const puedeEditarEjercicio = (ej: EjercicioExtendido): boolean => {
+    if (ej.permisos?.puede_editar !== undefined) return Boolean(ej.permisos.puede_editar);
+    const esBase = Boolean(ej.esBase || ej.tipoOrigen === 'base_oficial');
+    const esPropio = Boolean(docenteId && ej.docenteId && ej.docenteId === docenteId);
+    if (esSuperAdmin) return true;
+    return !esBase && esPropio;
+  };
+
+  const puedeAlternarComunidad = (ej: EjercicioExtendido): boolean => {
+    const esBase = Boolean(ej.esBase || ej.tipoOrigen === 'base_oficial');
+    const esPropio = Boolean(docenteId && ej.docenteId && ej.docenteId === docenteId);
+    return !esBase && (esPropio || esSuperAdmin);
+  };
+
+  const abrirFormularioNuevoDesdeCarpeta = () => {
+    setEditandoId(null);
+    setClonandoDesdeId(null);
+    setTitulo('');
+    setEnunciado('');
+    setRespuesta('');
+    setUnidad('');
+    setSolucionExplicada('');
+    setSolucionAlternativa('');
+    setPista1('');
+    setPista2('');
+    setSvgCode('');
+    setTemaNuevo('');
+    setSubtemaNuevo('');
+
+    if (temaArbol !== 'TODOS') {
+      setTemaSeleccionado(temaArbol);
+      const subs = Array.from(mapaTemasYSubtemas[temaArbol] || []);
+      setSubtemaSeleccionado(subtemaArbol !== 'TODOS' ? subtemaArbol : subs[0] || '');
+    }
+    if (nivelFiltro !== 'TODOS') {
+      setNivelCreacion(nivelFiltro);
+    }
+    if (seccionArbol === 'BASE_OFICIAL' && esSuperAdmin) {
+      setOrigenCreacion('base_oficial');
+      setCompartirComunidad(true);
+    } else {
+      setOrigenCreacion('comunidad');
+      setCompartirComunidad(seccionArbol === 'COMUNIDAD');
+    }
+    setPestana('crear');
+  };
+
+  const cargarEjercicioEnFormulario = (ej: EjercicioExtendido, comoClon: boolean) => {
+    setEditandoId(comoClon ? null : ej.id);
+    setClonandoDesdeId(comoClon ? ej.id : null);
+
+    if (temasDisponibles.includes(ej.tema)) {
+      setTemaSeleccionado(ej.tema);
+      setTemaNuevo('');
+    } else {
+      setTemaNuevo(ej.tema);
+    }
+
+    if (ej.subtema) {
+      setSubtemaSeleccionado(ej.subtema);
+      setSubtemaNuevo('');
+    } else {
+      setSubtemaSeleccionado('');
+      setSubtemaNuevo('');
+    }
+
+    setNivelCreacion(ej.nivelOlimpiada || 'IC');
+    setDificultadCreacion(ej.dificultad || 'Media');
+    setTitulo(comoClon ? `${ej.titulo} (Adaptación)` : ej.titulo);
+    setEnunciado(ej.enunciado);
+    setRespuesta(ej.respuesta);
+    setUnidad(ej.unidad || '');
+    setSolucionExplicada(ej.solucionExplicada || '');
+    setSolucionAlternativa(ej.solucionAlternativa || '');
+    setPista1(ej.pistas?.[0] || '');
+    setPista2(ej.pistas?.[1] || '');
+    setSvgCode(ej.svgCode || '');
+
+    if (comoClon) {
+      setOrigenCreacion('comunidad');
+      setCompartirComunidad(false);
+    } else {
+      setOrigenCreacion(
+        ej.esBase || ej.tipoOrigen === 'base_oficial' ? 'base_oficial' : 'comunidad'
+      );
+      setCompartirComunidad(Boolean(ej.esPublico));
+    }
+
+    setPestana('crear');
+  };
+
+  const handleGuardarEjercicio = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!temaFinal || !titulo.trim() || !enunciado.trim() || !respuesta.trim()) {
       setMensajeEstado(
@@ -137,26 +425,101 @@ export default function PanelDocente({
       return;
     }
 
-    const nuevoEjercicio: EjercicioRepositorio = {
-      id: `doc-${Date.now()}`,
-      tema: temaFinal,
-      titulo: titulo.trim(),
-      enunciado: enunciado.trim(),
-      respuesta: respuesta.trim(),
-      unidad: unidad.trim() || undefined,
-      solucionExplicada:
-        solucionExplicada.trim() ||
-        'Explicación pendiente de redactar por el docente.',
-      solucionAlternativa: solucionAlternativa.trim() || undefined,
-      pistas: [pista1.trim(), pista2.trim()].filter(Boolean),
-      svgCode: svgCode.trim() || undefined,
-      esBase: false,
-      autorDocente: docenteAutor.trim() || 'Docente guriLAB',
-      creadoEn: new Date().toLocaleDateString(),
-    };
+    const origenEfectivo: 'base_oficial' | 'comunidad' =
+      esSuperAdmin && origenCreacion === 'base_oficial' ? 'base_oficial' : 'comunidad';
+    const publicoEfectivo = origenEfectivo === 'base_oficial' ? true : compartirComunidad;
 
-    setRepositorio((prev) => [nuevoEjercicio, ...prev]);
+    if (docenteId) {
+      try {
+        const esEdicion = Boolean(editandoId && !clonandoDesdeId);
+        const accionApi = esEdicion ? 'editar_ejercicio_repo' : 'crear_ejercicio_repo';
+        const res = await fetch('/api/docente', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accion: accionApi,
+            id: esEdicion ? editandoId : clonandoDesdeId || undefined,
+            guardar_como_copia: Boolean(clonandoDesdeId),
+            clonado_de_id: clonandoDesdeId || undefined,
+            docente_id: docenteId,
+            autor_docente:
+              docenteAutor.trim() || docenteActual?.nombre_docente || 'Docente guriLAB',
+            tipo_origen: origenEfectivo,
+            es_publico: publicoEfectivo,
+            tema: temaFinal,
+            subtema: subtemaFinal || null,
+            nivel_olimpiada: nivelCreacion,
+            dificultad_declarada: dificultadCreacion,
+            titulo: titulo.trim(),
+            enunciado: enunciado.trim(),
+            solucion_principal:
+              solucionExplicada.trim() ||
+              `Respuesta: ${respuesta.trim()}${unidad.trim() ? ` ${unidad.trim()}` : ''}`,
+            valor_numerico: !Number.isNaN(Number(respuesta.trim()))
+              ? Number(respuesta.trim())
+              : null,
+            unidad: unidad.trim() || '',
+            formas_alternativas_texto: solucionAlternativa.trim() || undefined,
+            pista_1: pista1.trim() || null,
+            pista_2: pista2.trim() || null,
+            recurso_tipo: svgCode.trim() ? 'esquema_svg' : 'sin_recurso',
+            recurso_descripcion: svgCode.trim() || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMensajeEstado(data.error || 'No se pudo guardar el ejercicio.');
+          return;
+        }
+        await refrescarRepositorioDesdeApi();
+        setMensajeEstado(
+          clonandoDesdeId
+            ? `Clonaste "${titulo.trim()}" en Mis Ejercicios.`
+            : esEdicion
+              ? `Ejercicio "${titulo.trim()}" actualizado.`
+              : `Ejercicio "${titulo.trim()}" guardado en ${temaFinal}${
+                  subtemaFinal ? ` › ${subtemaFinal}` : ''
+                }.`
+        );
+      } catch {
+        setMensajeEstado('Error de conexión al guardar en el repositorio.');
+        return;
+      }
+    } else {
+      const nuevoEjercicio: EjercicioExtendido = {
+        id: editandoId && !clonandoDesdeId ? editandoId : `doc-${Date.now()}`,
+        tema: temaFinal,
+        subtema: subtemaFinal || undefined,
+        nivelOlimpiada: nivelCreacion,
+        dificultad: dificultadCreacion,
+        titulo: titulo.trim(),
+        enunciado: enunciado.trim(),
+        respuesta: respuesta.trim(),
+        unidad: unidad.trim() || undefined,
+        solucionExplicada:
+          solucionExplicada.trim() ||
+          'Explicación pendiente de redactar por el docente.',
+        solucionAlternativa: solucionAlternativa.trim() || undefined,
+        pistas: [pista1.trim(), pista2.trim()].filter(Boolean),
+        svgCode: svgCode.trim() || undefined,
+        esBase: origenEfectivo === 'base_oficial',
+        tipoOrigen: origenEfectivo,
+        esPublico: publicoEfectivo,
+        autorDocente: docenteAutor.trim() || 'Docente guriLAB',
+        creadoEn: new Date().toLocaleDateString(),
+      };
 
+      setRepositorio((prev) => {
+        if (editandoId && !clonandoDesdeId) {
+          return prev.map((item) => (item.id === editandoId ? nuevoEjercicio : item));
+        }
+        return [nuevoEjercicio, ...prev];
+      });
+      setMensajeEstado(`Ejercicio "${nuevoEjercicio.titulo}" guardado en el repositorio.`);
+    }
+
+    setEditandoId(null);
+    setClonandoDesdeId(null);
     setTitulo('');
     setEnunciado('');
     setRespuesta('');
@@ -166,10 +529,47 @@ export default function PanelDocente({
     setPista1('');
     setPista2('');
     setTemaNuevo('');
-    setMensajeEstado(
-      `Ejercicio "${nuevoEjercicio.titulo}" agregado al Repositorio Global en el tema "${temaFinal}" (sin misión asignada).`
-    );
+    setSubtemaNuevo('');
     setPestana('repositorio');
+  };
+
+  const handleAlternarComunidad = async (ej: EjercicioExtendido) => {
+    const siguienteEstado = !Boolean(ej.esPublico);
+    if (docenteId) {
+      try {
+        const res = await fetch('/api/docente', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            accion: 'alternar_publico_repo',
+            id: ej.id,
+            docente_id: docenteId,
+            es_publico: siguienteEstado,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMensajeEstado(data.error || 'No se pudo cambiar la visibilidad.');
+          return;
+        }
+        await refrescarRepositorioDesdeApi();
+      } catch {
+        setMensajeEstado('Error de conexión al cambiar visibilidad.');
+        return;
+      }
+    } else {
+      setRepositorio((prev) =>
+        prev.map((item) =>
+          item.id === ej.id ? { ...item, esPublico: siguienteEstado } : item
+        )
+      );
+    }
+
+    setMensajeEstado(
+      siguienteEstado
+        ? `"${ej.titulo}" ahora está compartido con la Comunidad Docente.`
+        : `"${ej.titulo}" pasó a modo privado (solo para tu clase).`
+    );
   };
 
   const agregarEjercicioAClase = (
@@ -177,8 +577,7 @@ export default function PanelDocente({
     modoForzado?: ModoAsignacionClase
   ) => {
     if (!claseActiva) return;
-    const modo =
-      modoForzado || modoPorEjercicio[ejercicioId] || 'entrenamiento';
+    const modo = modoForzado || modoPorEjercicio[ejercicioId] || 'entrenamiento';
     const islaId =
       modo === 'olimpiada'
         ? islaPorEjercicio[ejercicioId] || ISLAS_POLIGONO[0]?.id || 1
@@ -353,23 +752,63 @@ export default function PanelDocente({
     );
   };
 
+  const conteoSecciones = useMemo(() => {
+    let baseOficial = 0;
+    let comunidad = 0;
+    let misEjercicios = 0;
+    const porTema: Record<string, number> = {};
+
+    repositorio.forEach((ej: EjercicioExtendido) => {
+      const sec = clasificarOrigenEjercicio(ej);
+      if (sec === 'BASE_OFICIAL') baseOficial += 1;
+      else if (sec === 'MIS_EJERCICIOS') misEjercicios += 1;
+      else if (ej.esPublico !== false) comunidad += 1;
+
+      porTema[ej.tema] = (porTema[ej.tema] || 0) + 1;
+    });
+
+    return { baseOficial, comunidad, misEjercicios, porTema };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repositorio, docenteId]);
+
   const repositorioFiltrado = useMemo(() => {
-    return repositorio.filter((ej) => {
-      const matchTema = filtroTemaRepo === 'TODOS' || ej.tema === filtroTemaRepo;
-      const matchOrigen =
-        filtroOrigenRepo === 'TODOS' ||
-        (filtroOrigenRepo === 'BASE' && ej.esBase) ||
-        (filtroOrigenRepo === 'DOCENTES' && !ej.esBase);
+    return repositorio.filter((ej: EjercicioExtendido) => {
+      const sec = clasificarOrigenEjercicio(ej);
+      if (seccionArbol === 'BASE_OFICIAL' && sec !== 'BASE_OFICIAL') return false;
+      if (seccionArbol === 'MIS_EJERCICIOS' && sec !== 'MIS_EJERCICIOS') return false;
+      if (seccionArbol === 'COMUNIDAD') {
+        const esCompartido =
+          sec === 'COMUNIDAD' || (sec === 'MIS_EJERCICIOS' && Boolean(ej.esPublico));
+        if (!esCompartido) return false;
+      }
+
+      const matchTema = temaArbol === 'TODOS' || ej.tema === temaArbol;
+      const matchSubtema =
+        subtemaArbol === 'TODOS' || (ej.subtema || '') === subtemaArbol;
+      const matchNivel =
+        nivelFiltro === 'TODOS' || (ej.nivelOlimpiada || 'IC') === nivelFiltro;
+
       const q = busquedaRepo.trim().toLowerCase();
       const matchTexto =
         !q ||
         ej.titulo.toLowerCase().includes(q) ||
         ej.enunciado.toLowerCase().includes(q) ||
         ej.tema.toLowerCase().includes(q) ||
+        (ej.subtema || '').toLowerCase().includes(q) ||
         ej.autorDocente.toLowerCase().includes(q);
-      return matchTema && matchOrigen && matchTexto;
+
+      return matchTema && matchSubtema && matchNivel && matchTexto;
     });
-  }, [repositorio, filtroTemaRepo, filtroOrigenRepo, busquedaRepo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    repositorio,
+    seccionArbol,
+    temaArbol,
+    subtemaArbol,
+    nivelFiltro,
+    busquedaRepo,
+    docenteId,
+  ]);
 
   const asignacionesOrdenadas = useMemo(() => {
     if (!claseActiva) return [];
@@ -382,27 +821,43 @@ export default function PanelDocente({
       .filter(
         (item): item is {
           asig: (typeof claseActiva.asignaciones)[number];
-          ejercicio: EjercicioRepositorio;
+          ejercicio: EjercicioExtendido;
         } => Boolean(item.ejercicio)
       );
   }, [claseActiva, repositorio]);
 
+  const seccionesArbol: Array<{ id: SeccionArbol; label: string; count: number }> = [
+    { id: 'TODOS', label: 'Todo el catálogo', count: repositorio.length },
+    { id: 'BASE_OFICIAL', label: '★ Base Oficial guriLAB', count: conteoSecciones.baseOficial },
+    { id: 'COMUNIDAD', label: '🌍 Comunidad Docente', count: conteoSecciones.comunidad },
+    {
+      id: 'MIS_EJERCICIOS',
+      label: '📁 Mis Ejercicios (Clase / Privados)',
+      count: conteoSecciones.misEjercicios,
+    },
+  ];
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-      <div className="panel-arcade max-w-6xl w-full p-5 sm:p-6 my-6 space-y-6 max-h-[92vh] overflow-y-auto chat-scroll">
-        {/* Encabezado */}
+      <div className="panel-arcade max-w-6xl w-full p-5 sm:p-6 my-6 space-y-5 max-h-[92vh] overflow-y-auto chat-scroll">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-purple-800 pb-4">
           <div>
-            <span className="font-arcade text-[9px] text-amber-300">
-              🎓 PANEL DOCENTE • REPOSITORIO COMPARTIDO Y GESTIÓN DE CLASES
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-arcade text-[9px] text-amber-300">
+                🎓 PANEL DOCENTE • REPOSITORIO Y GESTIÓN DE CLASES
+              </span>
+              {esSuperAdmin && (
+                <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-arcade text-[8px]">
+                  ★ SUPER-ADMIN
+                </span>
+              )}
+            </div>
             <h2 className="text-xl sm:text-2xl font-bold text-white mt-1">
-              Material por tema, repositorio común y clases con alumnos
+              Catálogo por tema, nivel y rol docente
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
-              Creá ejercicios con esquema, solución explicada y solución alternativa; compartilos en el
-              repositorio de todos los docentes y asignalos/ordenalos en cada clase para{' '}
-              <strong>Entrenamiento</strong> u <strong>Olimpíada</strong>.
+              Explorá el material base, los aportes de la comunidad y tus ejercicios; creá
+              problemas para tu clase o compartilos con la comunidad.
             </p>
           </div>
 
@@ -415,43 +870,59 @@ export default function PanelDocente({
           </button>
         </div>
 
-        {/* Navegación de pestañas */}
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setPestana('crear')}
-            className={`px-4 py-2.5 rounded-xl font-arcade text-[9px] border-2 transition-all ${
-              pestana === 'crear'
-                ? 'bg-amber-400 text-slate-950 border-amber-200'
-                : 'bg-slate-950 text-slate-300 border-purple-800 hover:border-purple-500'
-            }`}
-          >
-            ✏️ 1. CREAR EJERCICIO (DIBUJO + SOLUCIONES)
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setPestana('repositorio')}
+              className={`px-4 py-2.5 rounded-xl font-arcade text-[9px] border-2 transition-all ${
+                pestana === 'repositorio'
+                  ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                  : 'bg-slate-950 text-slate-300 border-purple-800 hover:border-purple-500'
+              }`}
+            >
+              📚 1. REPOSITORIO ({repositorio.length})
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setPestana('repositorio')}
-            className={`px-4 py-2.5 rounded-xl font-arcade text-[9px] border-2 transition-all ${
-              pestana === 'repositorio'
-                ? 'bg-cyan-400 text-slate-950 border-cyan-200'
-                : 'bg-slate-950 text-slate-300 border-purple-800 hover:border-purple-500'
-            }`}
-          >
-            🌐 2. REPOSITORIO DOCENTE ({repositorio.length})
-          </button>
+            <button
+              type="button"
+              onClick={abrirFormularioNuevoDesdeCarpeta}
+              className={`px-4 py-2.5 rounded-xl font-arcade text-[9px] border-2 transition-all ${
+                pestana === 'crear'
+                  ? 'bg-amber-400 text-slate-950 border-amber-200'
+                  : 'bg-slate-950 text-slate-300 border-purple-800 hover:border-purple-500'
+              }`}
+            >
+              ✏️ 2.{' '}
+              {editandoId
+                ? 'EDITAR EJERCICIO'
+                : clonandoDesdeId
+                  ? 'CLONAR EJERCICIO'
+                  : 'CREAR EJERCICIO'}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setPestana('clases')}
-            className={`px-4 py-2.5 rounded-xl font-arcade text-[9px] border-2 transition-all ${
-              pestana === 'clases'
-                ? 'bg-emerald-400 text-slate-950 border-emerald-200'
-                : 'bg-slate-950 text-slate-300 border-purple-800 hover:border-purple-500'
-            }`}
-          >
-            🏫 3. CLASES, ALUMNOS Y ORDEN ({clases.length})
-          </button>
+            <button
+              type="button"
+              onClick={() => setPestana('clases')}
+              className={`px-4 py-2.5 rounded-xl font-arcade text-[9px] border-2 transition-all ${
+                pestana === 'clases'
+                  ? 'bg-emerald-400 text-slate-950 border-emerald-200'
+                  : 'bg-slate-950 text-slate-300 border-purple-800 hover:border-purple-500'
+              }`}
+            >
+              🏫 3. CLASES Y ORDEN ({clases.length})
+            </button>
+          </div>
+
+          {docenteId && (
+            <button
+              type="button"
+              onClick={() => void refrescarRepositorioDesdeApi()}
+              className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 border border-purple-700 text-xs font-bold"
+            >
+              {cargandoRepo ? 'Actualizando...' : '↻ Sincronizar'}
+            </button>
+          )}
         </div>
 
         {mensajeEstado && (
@@ -467,15 +938,456 @@ export default function PanelDocente({
           </div>
         )}
 
-        {/* PESTAÑA 1: CREAR EJERCICIO POR TEMA CON EDITOR DE FIGURAS, EXPLICACIÓN Y ALTERNATIVA */}
+        {pestana === 'repositorio' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <aside className="lg:col-span-4 bg-slate-950/90 border-2 border-purple-800/80 rounded-2xl p-4 space-y-4">
+              <div className="space-y-1.5">
+                <div className="font-arcade text-[9px] text-amber-300 mb-2">
+                  CARPETAS POR ORIGEN
+                </div>
+
+                {seccionesArbol.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSeccionArbol(item.id)}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
+                      seccionArbol === item.id
+                        ? 'bg-purple-900/90 text-white border-amber-400'
+                        : 'bg-[#140c28] text-slate-300 border-purple-900 hover:border-purple-700'
+                    }`}
+                  >
+                    <span className="truncate">{item.label}</span>
+                    <span className="ml-2 px-2 py-0.5 rounded-md bg-slate-950 text-cyan-300 text-[11px]">
+                      {item.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="pt-3 border-t border-purple-900 space-y-1.5">
+                <div className="font-arcade text-[9px] text-cyan-300 mb-2">
+                  TEMAS Y SUBTEMAS
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTemaArbol('TODOS');
+                    setSubtemaArbol('TODOS');
+                  }}
+                  className={`w-full flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                    temaArbol === 'TODOS'
+                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400'
+                      : 'bg-[#140c28] text-slate-300 border-purple-900'
+                  }`}
+                >
+                  <span>Todos los temas</span>
+                  <span className="text-[11px] text-slate-400">{repositorio.length}</span>
+                </button>
+
+                {temasDisponibles.map((tema) => {
+                  const activo = temaArbol === tema;
+                  const subs = Array.from(mapaTemasYSubtemas[tema] || []);
+                  return (
+                    <div key={tema} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTemaArbol(tema);
+                          setSubtemaArbol('TODOS');
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold border text-left ${
+                          activo
+                            ? 'bg-indigo-900/80 text-white border-cyan-400'
+                            : 'bg-[#140c28] text-slate-200 border-purple-900 hover:border-purple-700'
+                        }`}
+                      >
+                        <span className="truncate">▸ {tema}</span>
+                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-950 text-amber-300 text-[10px]">
+                          {conteoSecciones.porTema[tema] || 0}
+                        </span>
+                      </button>
+
+                      {activo && subs.length > 0 && (
+                        <div className="pl-4 space-y-1">
+                          {subs.map((sub) => (
+                            <button
+                              key={sub}
+                              type="button"
+                              onClick={() =>
+                                setSubtemaArbol((prev) => (prev === sub ? 'TODOS' : sub))
+                              }
+                              className={`w-full text-left px-2.5 py-1 rounded-lg text-[11px] border ${
+                                subtemaArbol === sub
+                                  ? 'bg-amber-400/20 text-amber-200 border-amber-400 font-bold'
+                                  : 'bg-slate-950/70 text-slate-400 border-purple-950 hover:text-slate-200'
+                              }`}
+                            >
+                              • {sub}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </aside>
+
+            <div className="lg:col-span-8 space-y-4">
+              <div className="bg-slate-950/90 border-2 border-purple-800/80 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-cyan-300 mr-1">Nivel:</span>
+                    {NIVELES_FILTRO.map((niv) => (
+                      <button
+                        key={niv}
+                        type="button"
+                        onClick={() => setNivelFiltro(niv)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                          nivelFiltro === niv
+                            ? 'bg-amber-400 text-slate-950 border-amber-200'
+                            : 'bg-[#140c28] text-slate-300 border-purple-800'
+                        }`}
+                      >
+                        {niv === 'TODOS' ? 'Todos' : `Nivel ${niv}`}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={abrirFormularioNuevoDesdeCarpeta}
+                    className="btn-arcade px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-arcade text-[8px]"
+                  >
+                    + NUEVO AQUÍ
+                  </button>
+                </div>
+
+                <input
+                  type="text"
+                  value={busquedaRepo}
+                  onChange={(e) => setBusquedaRepo(e.target.value)}
+                  placeholder="Buscar por título, enunciado, subtema o docente..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+                />
+              </div>
+
+              {claseActiva && (
+                <div className="p-3 rounded-xl bg-purple-950/60 border border-purple-700/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-200">
+                    Clase activa: <strong className="text-amber-300">{claseActiva.nombre}</strong> (
+                    {claseActiva.codigoVinculacion})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPestana('clases')}
+                    className="text-cyan-300 hover:underline font-bold"
+                  >
+                    Ir a planilla de clase ▶
+                  </button>
+                </div>
+              )}
+
+              {repositorioFiltrado.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-slate-950/90 border border-dashed border-purple-800 text-center space-y-3">
+                  <p className="text-xs sm:text-sm text-slate-300">
+                    No hay ejercicios con este filtro todavía.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={abrirFormularioNuevoDesdeCarpeta}
+                    className="btn-arcade px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-arcade text-[9px]"
+                  >
+                    + CREAR EL PRIMER EJERCICIO AQUÍ
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {repositorioFiltrado.map((ej: EjercicioExtendido) => {
+                    const sec = clasificarOrigenEjercicio(ej);
+                    const editable = puedeEditarEjercicio(ej);
+                    const toggleComunidad = puedeAlternarComunidad(ej);
+                    const modoSel = modoPorEjercicio[ej.id] || 'entrenamiento';
+                    const islaSel = islaPorEjercicio[ej.id] || ISLAS_POLIGONO[0]?.id || 1;
+                    const yaEnClase = claseActiva?.asignaciones.some(
+                      (a) => a.ejercicioId === ej.id
+                    );
+
+                    return (
+                      <div
+                        key={ej.id}
+                        className="p-4 sm:p-5 rounded-2xl bg-slate-950/95 border-2 border-purple-800/80 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-1 rounded-lg bg-indigo-950 text-indigo-200 border border-indigo-500/40 text-xs font-bold">
+                              {ej.tema}
+                              {ej.subtema ? ` › ${ej.subtema}` : ''}
+                            </span>
+
+                            <span className="px-2 py-1 rounded-lg bg-slate-900 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold">
+                              Nivel {ej.nivelOlimpiada || 'IC'}
+                            </span>
+
+                            <span
+                              className={`px-2.5 py-1 rounded-lg font-arcade text-[8px] border ${
+                                sec === 'BASE_OFICIAL'
+                                  ? 'bg-amber-950/70 text-amber-300 border-amber-400/50'
+                                  : sec === 'MIS_EJERCICIOS'
+                                    ? 'bg-emerald-950/70 text-emerald-300 border-emerald-400/50'
+                                    : 'bg-cyan-950/70 text-cyan-300 border-cyan-400/40'
+                              }`}
+                            >
+                              {sec === 'BASE_OFICIAL'
+                                ? '★ BASE OFICIAL (SOLO LECTURA DOCENTE)'
+                                : sec === 'MIS_EJERCICIOS'
+                                  ? ej.esPublico
+                                    ? '📁 MÍO • EN COMUNIDAD'
+                                    : '🔒 MÍO • SOLO MI CLASE'
+                                  : `🌍 COMUNIDAD • ${ej.autorDocente.toUpperCase()}`}
+                            </span>
+
+                            {yaEnClase && (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[11px] font-bold">
+                                ✓ En clase
+                              </span>
+                            )}
+                          </div>
+
+                          <span className="text-xs font-bold text-emerald-300">
+                            Resp: {ej.respuesta} {ej.unidad || ''}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                          <div className="lg:col-span-7 space-y-2">
+                            <h4 className="text-base sm:text-lg font-bold text-white">
+                              {ej.titulo}
+                            </h4>
+                            <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                              {ej.enunciado}
+                            </p>
+
+                            {ej.solucionExplicada && (
+                              <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-xs text-emerald-100">
+                                <strong className="text-emerald-300">Solución explicada:</strong>{' '}
+                                {ej.solucionExplicada}
+                              </div>
+                            )}
+
+                            {ej.solucionAlternativa && (
+                              <div className="p-3 rounded-xl bg-purple-950/45 border border-purple-500/30 text-xs text-purple-100">
+                                <strong className="text-purple-300">Solución alternativa:</strong>{' '}
+                                {ej.solucionAlternativa}
+                              </div>
+                            )}
+                          </div>
+
+                          {ej.svgCode && (
+                            <div className="lg:col-span-5 rounded-xl bg-[#0d071c] border border-purple-900 p-2 flex items-center justify-center">
+                              <div
+                                className="w-full max-w-xs"
+                                dangerouslySetInnerHTML={{ __html: ej.svgCode }}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="pt-3 border-t border-purple-900/80 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {editable && (
+                              <button
+                                type="button"
+                                onClick={() => cargarEjercicioEnFormulario(ej, false)}
+                                className="px-3 py-1.5 rounded-xl bg-indigo-950 hover:bg-indigo-900 text-indigo-200 border border-indigo-400/40 text-xs font-bold"
+                              >
+                                ✏️ Editar
+                              </button>
+                            )}
+
+                            {toggleComunidad && (
+                              <button
+                                type="button"
+                                onClick={() => void handleAlternarComunidad(ej)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                                  ej.esPublico
+                                    ? 'bg-cyan-950/80 text-cyan-200 border-cyan-400/40'
+                                    : 'bg-slate-900 text-slate-300 border-purple-700'
+                                }`}
+                              >
+                                {ej.esPublico
+                                  ? '🌍 Compartido (hacer privado)'
+                                  : '🔒 Privado (compartir en comunidad)'}
+                              </button>
+                            )}
+
+                            {!editable && (
+                              <button
+                                type="button"
+                                onClick={() => cargarEjercicioEnFormulario(ej, true)}
+                                className="px-3 py-1.5 rounded-xl bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-500/40 text-xs font-bold"
+                              >
+                                📋 Clonar a Mis Ejercicios
+                              </button>
+                            )}
+                          </div>
+
+                          {claseActiva && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={modoSel}
+                                onChange={(e) =>
+                                  setModoPorEjercicio((prev) => ({
+                                    ...prev,
+                                    [ej.id]: e.target.value as ModoAsignacionClase,
+                                  }))
+                                }
+                                className="px-2.5 py-1.5 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+                              >
+                                <option value="entrenamiento">🎯 Entrenamiento</option>
+                                <option value="olimpiada">🏆 Olimpíada</option>
+                              </select>
+
+                              {modoSel === 'olimpiada' && (
+                                <select
+                                  value={islaSel}
+                                  onChange={(e) =>
+                                    setIslaPorEjercicio((prev) => ({
+                                      ...prev,
+                                      [ej.id]: Number(e.target.value),
+                                    }))
+                                  }
+                                  className="px-2.5 py-1.5 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+                                >
+                                  {ISLAS_POLIGONO.map((isla) => (
+                                    <option key={isla.id} value={isla.id}>
+                                      Isla 0{isla.id}: {isla.nombre}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => agregarEjercicioAClase(ej.id, modoSel)}
+                                className="btn-arcade px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-arcade text-[8px]"
+                              >
+                                + SUMAR A &ldquo;{claseActiva.nombre.toUpperCase()}&rdquo;
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {pestana === 'crear' && (
           <form
-            onSubmit={handleGuardarEnRepositorio}
+            onSubmit={(e) => void handleGuardarEjercicio(e)}
             className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
           >
             <div className="lg:col-span-6 bg-slate-950/90 border-2 border-purple-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
-              <div className="font-arcade text-[9px] text-amber-300">
-                DATOS DEL PROBLEMA (SIN MISIÓN OBLIGATORIA)
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-arcade text-[9px] text-amber-300">
+                  {editandoId
+                    ? 'EDITANDO EJERCICIO'
+                    : clonandoDesdeId
+                      ? 'CLONANDO PARA TU ESPACIO'
+                      : 'NUEVO EJERCICIO POR TEMA Y NIVEL'}
+                </span>
+                <span className="text-[11px] px-2.5 py-1 rounded-lg bg-indigo-950 text-cyan-200 border border-indigo-500/40 font-bold">
+                  Ya hay {existentesEnTemaYNivel.length} en {temaFinal} · {nivelCreacion}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-cyan-300 mb-1">
+                    Nivel olímpico
+                  </label>
+                  <select
+                    value={nivelCreacion}
+                    onChange={(e) => setNivelCreacion(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+                  >
+                    {NIVELES_CREACION.map((n) => (
+                      <option key={n} value={n}>
+                        Nivel {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                    Dificultad
+                  </label>
+                  <select
+                    value={dificultadCreacion}
+                    onChange={(e) => setDificultadCreacion(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+                  >
+                    <option value="Baja">Baja</option>
+                    <option value="Media">Media</option>
+                    <option value="Alta">Alta</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#140c28] border border-purple-800 space-y-2">
+                <div className="text-xs font-bold text-amber-300">Destino y visibilidad</div>
+
+                {esSuperAdmin && !clonandoDesdeId && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOrigenCreacion('base_oficial');
+                        setCompartirComunidad(true);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                        origenCreacion === 'base_oficial'
+                          ? 'bg-amber-400 text-slate-950 border-amber-200'
+                          : 'bg-slate-950 text-slate-300 border-purple-800'
+                      }`}
+                    >
+                      ★ Base Oficial guriLAB
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrigenCreacion('comunidad')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                        origenCreacion === 'comunidad'
+                          ? 'bg-cyan-400 text-slate-950 border-cyan-200'
+                          : 'bg-slate-950 text-slate-300 border-purple-800'
+                      }`}
+                    >
+                      👩‍🏫 Aporte docente
+                    </button>
+                  </div>
+                )}
+
+                {origenCreacion === 'comunidad' && (
+                  <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer pt-1">
+                    <input
+                      type="checkbox"
+                      checked={compartirComunidad}
+                      onChange={(e) => setCompartirComunidad(e.target.checked)}
+                      className="rounded border-purple-600"
+                    />
+                    <span>
+                      Compartir también con la <strong>Comunidad Docente</strong> (si lo dejás
+                      desmarcado, queda privado para tu clase y tu espacio).
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -491,12 +1403,15 @@ export default function PanelDocente({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-amber-300 mb-1">
-                    Tema del repositorio
-                  </label>
+                  <label className="block text-xs font-bold text-amber-300 mb-1">Tema</label>
                   <select
                     value={temaSeleccionado}
-                    onChange={(e) => setTemaSeleccionado(e.target.value)}
+                    onChange={(e) => {
+                      const nextTema = e.target.value;
+                      setTemaSeleccionado(nextTema);
+                      const subs = Array.from(mapaTemasYSubtemas[nextTema] || []);
+                      setSubtemaSeleccionado(subs[0] || '');
+                    }}
                     className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
                   >
                     {temasDisponibles.map((t) => (
@@ -508,16 +1423,49 @@ export default function PanelDocente({
                 </div>
               </div>
 
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-300 mb-1">
+                    O tema nuevo
+                  </label>
+                  <input
+                    type="text"
+                    value={temaNuevo}
+                    onChange={(e) => setTemaNuevo(e.target.value)}
+                    placeholder="Opcional..."
+                    className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-800 text-white text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-cyan-300 mb-1">
+                    Subtema / carpeta
+                  </label>
+                  <select
+                    value={subtemaSeleccionado}
+                    onChange={(e) => setSubtemaSeleccionado(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
+                  >
+                    <option value="">Sin subtema específico</option>
+                    {subtemasDelTemaForm.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold text-slate-300 mb-1">
-                  O crear tema nuevo (opcional)
+                  O subtema nuevo (opcional)
                 </label>
                 <input
                   type="text"
-                  value={temaNuevo}
-                  onChange={(e) => setTemaNuevo(e.target.value)}
-                  placeholder="Ej: Área sombreada con triángulos..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-[#140c28] border border-purple-800 text-white text-xs"
+                  value={subtemaNuevo}
+                  onChange={(e) => setSubtemaNuevo(e.target.value)}
+                  placeholder="Ej: Semicírculo tangente a diagonal..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-800 text-white text-xs"
                 />
               </div>
 
@@ -582,7 +1530,7 @@ export default function PanelDocente({
                   rows={3}
                   value={solucionExplicada}
                   onChange={(e) => setSolucionExplicada(e.target.value)}
-                  placeholder="Detallá el razonamiento principal para docentes y guías..."
+                  placeholder="Detallá el razonamiento principal..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#140c28] border border-emerald-500/40 text-white text-xs sm:text-sm"
                 />
               </div>
@@ -655,208 +1603,18 @@ export default function PanelDocente({
                 type="submit"
                 className="btn-arcade w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-arcade text-[10px] border-2 border-amber-200"
               >
-                + PUBLICAR EN REPOSITORIO COMPARTIDO
+                {editandoId
+                  ? '✓ GUARDAR CAMBIOS DEL EJERCICIO'
+                  : clonandoDesdeId
+                    ? '+ GUARDAR MI COPIA ADAPTADA'
+                    : '+ GUARDAR EN REPOSITORIO'}
               </button>
             </div>
           </form>
         )}
 
-        {/* PESTAÑA 2: REPOSITORIO GLOBAL PARA TODOS LOS DOCENTES */}
-        {pestana === 'repositorio' && (
-          <div className="space-y-4">
-            <div className="bg-slate-950/90 border-2 border-purple-800/80 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-cyan-300 mb-1">
-                  Buscar palabra o autor
-                </label>
-                <input
-                  type="text"
-                  value={busquedaRepo}
-                  onChange={(e) => setBusquedaRepo(e.target.value)}
-                  placeholder="Ej: isósceles, perímetro, docente..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-cyan-300 mb-1">
-                  Filtrar por tema
-                </label>
-                <select
-                  value={filtroTemaRepo}
-                  onChange={(e) => setFiltroTemaRepo(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
-                >
-                  <option value="TODOS">Todos los temas</option>
-                  {temasDisponibles.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-cyan-300 mb-1">
-                  Origen del material
-                </label>
-                <select
-                  value={filtroOrigenRepo}
-                  onChange={(e) =>
-                    setFiltroOrigenRepo(e.target.value as 'TODOS' | 'BASE' | 'DOCENTES')
-                  }
-                  className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
-                >
-                  <option value="TODOS">Base + Aportes de docentes</option>
-                  <option value="BASE">Solo material base</option>
-                  <option value="DOCENTES">Solo aportes de docentes</option>
-                </select>
-              </div>
-            </div>
-
-            {claseActiva && (
-              <div className="p-3 rounded-xl bg-purple-950/60 border border-purple-700/70 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-200">
-                  Clase activa para asignar:{' '}
-                  <strong className="text-amber-300">{claseActiva.nombre}</strong> (
-                  {claseActiva.codigoVinculacion})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPestana('clases')}
-                  className="text-cyan-300 hover:underline font-bold"
-                >
-                  Ver y ordenar asignaciones de la clase ▶
-                </button>
-              </div>
-            )}
-
-            <div className="space-y-4">
-              {repositorioFiltrado.map((ej) => {
-                const modoSel = modoPorEjercicio[ej.id] || 'entrenamiento';
-                const islaSel = islaPorEjercicio[ej.id] || ISLAS_POLIGONO[0]?.id || 1;
-                const yaEnClase = claseActiva?.asignaciones.some(
-                  (a) => a.ejercicioId === ej.id
-                );
-
-                return (
-                  <div
-                    key={ej.id}
-                    className="p-4 sm:p-5 rounded-2xl bg-slate-950/95 border-2 border-purple-800/80 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-1 rounded-lg bg-indigo-950 text-indigo-200 border border-indigo-500/40 text-xs font-bold">
-                          {ej.tema}
-                        </span>
-                        <span
-                          className={`px-2.5 py-1 rounded-lg font-arcade text-[8px] border ${
-                            ej.esBase
-                              ? 'bg-slate-900 text-amber-300 border-amber-400/40'
-                              : 'bg-cyan-950 text-cyan-300 border-cyan-400/40'
-                          }`}
-                        >
-                          {ej.esBase ? '★ MATERIAL BASE' : `👩‍🏫 ${ej.autorDocente.toUpperCase()}`}
-                        </span>
-                        {yaEnClase && (
-                          <span className="px-2.5 py-1 rounded-lg bg-emerald-950 text-emerald-300 border border-emerald-400/40 font-arcade text-[8px]">
-                            ✓ EN CLASE ACTIVA
-                          </span>
-                        )}
-                      </div>
-
-                      <span className="text-xs font-bold text-emerald-300">
-                        Resp: {ej.respuesta} {ej.unidad || ''}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                      <div className="lg:col-span-7 space-y-2">
-                        <h4 className="text-base sm:text-lg font-bold text-white">{ej.titulo}</h4>
-                        <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                          {ej.enunciado}
-                        </p>
-
-                        <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/30 text-xs text-emerald-100">
-                          <strong className="text-emerald-300">Solución explicada:</strong>{' '}
-                          {ej.solucionExplicada}
-                        </div>
-
-                        {ej.solucionAlternativa && (
-                          <div className="p-3 rounded-xl bg-purple-950/45 border border-purple-500/30 text-xs text-purple-100">
-                            <strong className="text-purple-300">Solución alternativa:</strong>{' '}
-                            {ej.solucionAlternativa}
-                          </div>
-                        )}
-                      </div>
-
-                      {ej.svgCode && (
-                        <div className="lg:col-span-5 rounded-xl bg-[#0d071c] border border-purple-900 p-2 flex items-center justify-center">
-                          <div
-                            className="w-full max-w-xs"
-                            dangerouslySetInnerHTML={{ __html: ej.svgCode }}
-                          />
-                        </div>
-                      )}
-                    </div>
-
-                    {claseActiva && (
-                      <div className="pt-3 border-t border-purple-900/80 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            value={modoSel}
-                            onChange={(e) =>
-                              setModoPorEjercicio((prev) => ({
-                                ...prev,
-                                [ej.id]: e.target.value as ModoAsignacionClase,
-                              }))
-                            }
-                            className="px-2.5 py-1.5 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
-                          >
-                            <option value="entrenamiento">🎯 Entrenamiento</option>
-                            <option value="olimpiada">🏆 Olimpíada</option>
-                          </select>
-
-                          {modoSel === 'olimpiada' && (
-                            <select
-                              value={islaSel}
-                              onChange={(e) =>
-                                setIslaPorEjercicio((prev) => ({
-                                  ...prev,
-                                  [ej.id]: Number(e.target.value),
-                                }))
-                              }
-                              className="px-2.5 py-1.5 rounded-xl bg-[#140c28] border border-purple-700 text-white text-xs"
-                            >
-                              {ISLAS_POLIGONO.map((isla) => (
-                                <option key={isla.id} value={isla.id}>
-                                  Isla 0{isla.id}: {isla.nombre}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => agregarEjercicioAClase(ej.id, modoSel)}
-                            className="btn-arcade px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-arcade text-[8px]"
-                          >
-                            + SUMAR A &ldquo;{claseActiva.nombre.toUpperCase()}&rdquo;
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* PESTAÑA 3: CLASES, VINCULACIÓN DE ALUMNOS Y ORDEN DE EJERCICIOS */}
         {pestana === 'clases' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Columna izquierda: crear clase, elegir clase y vincular alumnos */}
             <div className="lg:col-span-5 space-y-4">
               <div className="bg-slate-950/90 border-2 border-purple-800/80 rounded-2xl p-4 space-y-3">
                 <div className="font-arcade text-[9px] text-emerald-300">
@@ -880,7 +1638,10 @@ export default function PanelDocente({
                   ))}
                 </div>
 
-                <form onSubmit={crearNuevaClase} className="pt-2 border-t border-purple-900 space-y-2">
+                <form
+                  onSubmit={crearNuevaClase}
+                  className="pt-2 border-t border-purple-900 space-y-2"
+                >
                   <input
                     type="text"
                     value={nuevaClaseNombre}
@@ -961,7 +1722,6 @@ export default function PanelDocente({
               )}
             </div>
 
-            {/* Columna derecha: ejercicios asignados a la clase (entrenamiento / olimpiada) y reordenamiento */}
             <div className="lg:col-span-7 bg-slate-950/90 border-2 border-purple-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -983,8 +1743,8 @@ export default function PanelDocente({
 
               {asignacionesOrdenadas.length === 0 ? (
                 <div className="p-8 rounded-2xl border border-dashed border-purple-800 text-center text-xs sm:text-sm text-slate-400">
-                  Esta clase todavía no tiene ejercicios asignados. Andá a la pestaña{' '}
-                  <strong>Repositorio Docente</strong> y sumá ejercicios para{' '}
+                  Esta clase todavía no tiene ejercicios asignados. Andá a{' '}
+                  <strong>Repositorio</strong> y sumá ejercicios para{' '}
                   <strong>Entrenamiento</strong> u <strong>Olimpíada</strong>.
                 </div>
               ) : (
@@ -1004,7 +1764,7 @@ export default function PanelDocente({
                               {ejercicio.titulo}
                             </span>
                             <span className="text-[11px] text-cyan-300 font-semibold">
-                              • {ejercicio.tema}
+                              - {ejercicio.tema}
                             </span>
                           </div>
                           <p className="text-xs text-slate-300 line-clamp-1 mt-0.5">

@@ -215,7 +215,6 @@ export default function GalaxiaPlanetaPoligono({
   const [menuDerAbierto, setMenuDerAbierto] = useState<boolean>(false);
   const [panelDocenteAbierto, setPanelDocenteAbierto] = useState<boolean>(false);
 
-  // Repositorio compartido y clases gestionadas desde PanelDocente
   const [repositorioGlobal, setRepositorioGlobal] = useState<EjercicioRepositorio[]>(() =>
     cargarRepositorioGlobal()
   );
@@ -273,7 +272,6 @@ export default function GalaxiaPlanetaPoligono({
 
   const nombreVisibleNino = nombreJugador.trim() || 'GURI';
 
-  // Busca si el jugador está vinculado a alguna clase; si no, usa la primera clase disponible como referencia
   const claseVinculada = useMemo(() => {
     if (!clasesDocente.length) return undefined;
     const porNombre = clasesDocente.find((c) =>
@@ -2299,6 +2297,17 @@ export default function GalaxiaPlanetaPoligono({
 
       {panelDocenteAbierto && (
         <PanelDocente
+          docenteActual={
+            perfilExplorador
+              ? {
+                  id: perfilExplorador.id,
+                  username: perfilExplorador.username,
+                  nombre_docente: perfilExplorador.apodo_juego || perfilExplorador.username,
+                  institucion: perfilExplorador.escuela_colegio || null,
+                  rol: 'docente',
+                }
+              : null
+          }
           ejerciciosExternos={repositorioGlobal}
           onChangeEjerciciosExternos={setRepositorioGlobal}
           onCerrar={() => setPanelDocenteAbierto(false)}

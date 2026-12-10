@@ -1,0 +1,18 @@
+web/components/EditorFigurasGeometria.tsx
+  h_978362ea3daf54 396-398,721,872-874,988,1002-1004,1009,1012-1013,1018,1022-1024,1036,1046-1047,1050-1052,1054-1066,1074,1080-1081,1088,1091-1092,1099,1103-1104,1113,1118-1119,1130,1134-1135,1143
+  h_978362ea3daf54 1040-1045
+web/components/PanelSuperAdmin.tsx
+  h_978362ea3daf54 21-25,34,190,298,326,335-345,348-351,362-380,390-392,425-426,429,782-783,786,802-803,805-853,894,908
+  h_978362ea3daf54 346-347,784-785,787-801
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8aa411d97e35b0a8d8333d1ca16591d8a4db86f2",
+  "prompts": {},
+  "humans": {
+    "h_978362ea3daf54": {
+      "author": "ceciliapaciel <cecilia.paciel@pedidosya.com>"
+    }
+  }
+}

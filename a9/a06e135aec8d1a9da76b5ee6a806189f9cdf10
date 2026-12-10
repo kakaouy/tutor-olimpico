@@ -1,0 +1,15 @@
+web/components/ZonaEntrenamientoGeometria.tsx
+  h_978362ea3daf54 19,22-239,251,261,271-291,460,566-567,573-574,576-577
+  h_978362ea3daf54 20-21,543,568-572,575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a9a06e135aec8d1a9da76b5ee6a806189f9cdf10",
+  "prompts": {},
+  "humans": {
+    "h_978362ea3daf54": {
+      "author": "ceciliapaciel <cecilia.paciel@pedidosya.com>"
+    }
+  }
+}

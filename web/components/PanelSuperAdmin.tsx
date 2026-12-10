@@ -18,6 +18,11 @@ interface PermisosEjercicio {
   es_base_oficial?: boolean;
 }
 
+export interface RespuestaItem {
+  valor: string;
+  unidad?: string;
+}
+
 export interface EjercicioSuperAdmin extends EjercicioRepositorio {
   subtema?: string;
   nivelOlimpiada?: string;
@@ -26,6 +31,7 @@ export interface EjercicioSuperAdmin extends EjercicioRepositorio {
   esPublico?: boolean;
   docenteId?: string | null;
   permisos?: PermisosEjercicio;
+  respuestas?: RespuestaItem[];
 }
 
 interface PanelSuperAdminProps {
@@ -181,6 +187,7 @@ export default function PanelSuperAdmin({
   const [enunciado, setEnunciado] = useState<string>('');
   const [respuesta, setRespuesta] = useState<string>('');
   const [unidad, setUnidad] = useState<string>('');
+  const [respuestasExtra, setRespuestasExtra] = useState<RespuestaItem[]>([]);
   const [solucionExplicada, setSolucionExplicada] = useState<string>('');
   const [solucionAlternativa, setSolucionAlternativa] = useState<string>('');
   const [pista1, setPista1] = useState<string>('');
@@ -288,6 +295,7 @@ export default function PanelSuperAdmin({
     setEnunciado('');
     setRespuesta('');
     setUnidad('');
+    setRespuestasExtra([]);
     setSolucionExplicada('');
     setSolucionAlternativa('');
     setPista1('');
@@ -315,12 +323,30 @@ export default function PanelSuperAdmin({
     setEnunciado(ej.enunciado);
     setRespuesta(ej.respuesta);
     setUnidad(ej.unidad || '');
+    setRespuestasExtra(Array.isArray(ej.respuestas) ? ej.respuestas.slice(1) : []);
     setSolucionExplicada(ej.solucionExplicada || '');
     setSolucionAlternativa(ej.solucionAlternativa || '');
     setPista1(ej.pistas?.[0] || '');
     setPista2(ej.pistas?.[1] || '');
     setSvgCode(ej.svgCode || '');
     setModoEditorAbierto(true);
+  };
+
+  const agregarRespuestaExtra = () => {
+    setRespuestasExtra((prev) => [...prev, { valor: '', unidad: '' }]);
+  };
+
+  const actualizarRespuestaExtra = (
+    idx: number,
+    patch: Partial<RespuestaItem>
+  ) => {
+    setRespuestasExtra((prev) =>
+      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    );
+  };
+
+  const quitarRespuestaExtra = (idx: number) => {
+    setRespuestasExtra((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const carpetaFinal = (carpetaNueva.trim() || carpetaSel).trim();
@@ -333,6 +359,25 @@ export default function PanelSuperAdmin({
       return;
     }
 
+    const extrasLimpias: RespuestaItem[] = respuestasExtra
+      .map((r) => ({
+        valor: r.valor.trim(),
+        unidad: r.unidad?.trim() || undefined,
+      }))
+      .filter((r) => r.valor.length > 0);
+
+    const listaRespuestas: RespuestaItem[] = [
+      { valor: respuesta.trim(), unidad: unidad.trim() || undefined },
+      ...extrasLimpias,
+    ];
+
+    const respuestaResumen =
+      listaRespuestas.length > 1
+        ? listaRespuestas
+            .map((r) => `${r.valor}${r.unidad ? ` ${r.unidad}` : ''}`)
+            .join(' | ')
+        : respuesta.trim();
+
     const esEdicion = Boolean(ejercicioEditandoId);
     const registro: EjercicioSuperAdmin = {
       id: ejercicioEditandoId || `sa-${Date.now()}`,
@@ -342,8 +387,9 @@ export default function PanelSuperAdmin({
       dificultad: dificultadSel,
       titulo: titulo.trim(),
       enunciado: enunciado.trim(),
-      respuesta: respuesta.trim(),
-      unidad: unidad.trim() || undefined,
+      respuesta: respuestaResumen,
+      unidad: listaRespuestas.length === 1 ? unidad.trim() || undefined : undefined,
+      respuestas: listaRespuestas.length > 1 ? listaRespuestas : undefined,
       solucionExplicada: solucionExplicada.trim() || '',
       solucionAlternativa: solucionAlternativa.trim() || undefined,
       pistas: [pista1.trim(), pista2.trim()].filter(Boolean),
@@ -376,10 +422,11 @@ export default function PanelSuperAdmin({
           solucion_principal:
             registro.solucionExplicada ||
             `Respuesta: ${registro.respuesta}${registro.unidad ? ` ${registro.unidad}` : ''}`,
-          valor_numerico: !Number.isNaN(Number(registro.respuesta))
-            ? Number(registro.respuesta)
+          valor_numerico: !Number.isNaN(Number(respuesta.trim()))
+            ? Number(respuesta.trim())
             : null,
           unidad: registro.unidad || '',
+          respuestas_multiples: listaRespuestas,
           formas_alternativas_texto: registro.solucionAlternativa || undefined,
           pista_1: pista1.trim() || null,
           pista_2: pista2.trim() || null,
@@ -732,26 +779,78 @@ export default function PanelSuperAdmin({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-neutral-400 mb-1">Respuesta</label>
-                      <input
-                        type="text"
-                        value={respuesta}
-                        onChange={(e) => setRespuesta(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
-                      />
+                  {/* Respuesta 1 + respuestas adicionales para preguntas múltiples */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-neutral-400 mb-1">Respuesta 1</label>
+                        <input
+                          type="text"
+                          value={respuesta}
+                          onChange={(e) => setRespuesta(e.target.value)}
+                          className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-neutral-400 mb-1">Unidad</label>
+                        <input
+                          type="text"
+                          value={unidad}
+                          onChange={(e) => setUnidad(e.target.value)}
+                          placeholder="cm, cm², °..."
+                          className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-neutral-400 mb-1">Unidad</label>
-                      <input
-                        type="text"
-                        value={unidad}
-                        onChange={(e) => setUnidad(e.target.value)}
-                        placeholder="cm, cm², °..."
-                        className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
-                      />
-                    </div>
+
+                    {respuestasExtra.map((item, idx) => (
+                      <div key={`resp-extra-${idx}`} className="grid grid-cols-12 gap-2 items-end">
+                        <div className="col-span-6">
+                          <label className="block text-neutral-400 mb-1">
+                            Respuesta {idx + 2}
+                          </label>
+                          <input
+                            type="text"
+                            value={item.valor}
+                            onChange={(e) =>
+                              actualizarRespuestaExtra(idx, { valor: e.target.value })
+                            }
+                            placeholder={`Respuesta ${idx + 2}`}
+                            className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
+                          />
+                        </div>
+                        <div className="col-span-4">
+                          <label className="block text-neutral-400 mb-1">Unidad</label>
+                          <input
+                            type="text"
+                            value={item.unidad || ''}
+                            onChange={(e) =>
+                              actualizarRespuestaExtra(idx, { unidad: e.target.value })
+                            }
+                            placeholder="cm, cm², °..."
+                            className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
+                          />
+                        </div>
+                        <div className="col-span-2">
+                          <button
+                            type="button"
+                            onClick={() => quitarRespuestaExtra(idx)}
+                            className="w-full py-2 rounded-lg bg-neutral-800 hover:bg-rose-950 text-rose-300 border border-neutral-700 font-bold"
+                            title="Quitar respuesta"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    <button
+                      type="button"
+                      onClick={agregarRespuestaExtra}
+                      className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 border border-neutral-700 text-[11px] font-medium"
+                    >
+                      + Agregar respuesta
+                    </button>
                   </div>
 
                   <div>
@@ -792,7 +891,7 @@ export default function PanelSuperAdmin({
                   </div>
                 </div>
 
-                <div className="lg:col-span-6 space-y-3 text-xs">
+                <div className="lg:col-span-6 space-y-3 text-xs min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="text-neutral-400 font-medium">
                       Imagen / esquema del ejercicio
@@ -806,7 +905,7 @@ export default function PanelSuperAdmin({
                     </button>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-neutral-950 border border-neutral-800">
+                  <div className="p-3 rounded-lg bg-neutral-950 border border-neutral-800 min-w-0">
                     <EditorFigurasGeometria
                       svgInicial={svgCode}
                       onChangeSvg={(nuevo) => setSvgCode(nuevo)}

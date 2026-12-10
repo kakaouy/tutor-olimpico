@@ -393,9 +393,9 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
   let seleccionMarco = '';
   if (seleccionado) {
     const { halfW, halfH } = obtenerCajaBase(el);
-    const rotHandleY = -halfH - 26;
-    const scaleHandleX = halfW + 8;
-    const scaleHandleY = halfH + 8;
+    const rotHandleY = -halfH - 28;
+    const scaleHandleX = halfW + 10;
+    const scaleHandleY = halfH + 10;
     seleccionMarco = `
       <rect x="${(-halfW).toFixed(1)}" y="${(-halfH).toFixed(1)}" width="${(halfW * 2).toFixed(1)}" height="${(halfH * 2).toFixed(1)}" fill="none" stroke="#FACC15" stroke-width="1.5" stroke-dasharray="4 3" rx="4"/>
       <line x1="0" y1="${(-halfH).toFixed(1)}" x2="0" y2="${rotHandleY.toFixed(1)}" stroke="#FACC15" stroke-width="1.5" stroke-dasharray="2 2"/>
@@ -441,7 +441,6 @@ export default function EditorFigurasGeometria({
   }>({ distInicial: 50, escalaInicial: 1 });
   const seMovioDuranteDragRef = useRef<boolean>(false);
 
-  // Imagen subida: puede usarse como base de calco encima o insertarse directa
   const [imagenUrl, setImagenUrl] = useState<string | null>(null);
   const [mostrarBaseImagen, setMostrarBaseImagen] = useState<boolean>(true);
   const [opacidadBase, setOpacidadBase] = useState<number>(0.45);
@@ -719,7 +718,7 @@ export default function EditorFigurasGeometria({
     svgExternoOverride ?? (elementos.length > 0 ? construirSvgDesdeElementos(elementos) : '');
 
   return (
-    <div className="p-3.5 sm:p-4 rounded-2xl bg-[#140c28] border border-purple-700/80 space-y-4">
+    <div className="p-3.5 sm:p-4 rounded-2xl bg-[#140c28] border border-purple-700/80 space-y-4 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-arcade text-[8px] text-cyan-300">
           🎨 MÓDULO EDITOR DE FORMAS Y FIGURAS GEOMÉTRICAS
@@ -870,10 +869,9 @@ export default function EditorFigurasGeometria({
             {elementos.map((el) => {
               const esSeleccionado = el.id === seleccionadoId;
               const { halfW, halfH } = obtenerCajaBase(el);
-              // Manija amarilla arriba centrada para girar; manija celeste en esquina inferior derecha para escalar
-              const rotHandleY = -halfH - 26;
-              const scaleHandleX = halfW + 8;
-              const scaleHandleY = halfH + 8;
+              const rotHandleY = -halfH - 28;
+              const scaleHandleX = halfW + 10;
+              const scaleHandleY = halfH + 10;
 
               return (
                 <g key={el.id}>
@@ -887,7 +885,6 @@ export default function EditorFigurasGeometria({
                     }}
                     className="cursor-move"
                   >
-                    {/* Área sensible transparente para seleccionar y mover sin fallar en trazos finos */}
                     <rect
                       x={(-halfW).toFixed(1)}
                       y={(-halfH).toFixed(1)}
@@ -923,7 +920,6 @@ export default function EditorFigurasGeometria({
                         pointerEvents="none"
                       />
 
-                      {/* Línea y manija superior amarilla para girar */}
                       <line
                         x1="0"
                         y1={(-halfH).toFixed(1)}
@@ -955,7 +951,6 @@ export default function EditorFigurasGeometria({
                         <title>Arrastrá para girar (Shift = cada 15°)</title>
                       </circle>
 
-                      {/* Manija inferior derecha celeste para agrandar o achicar */}
                       <rect
                         x={(scaleHandleX - 10).toFixed(1)}
                         y={(scaleHandleY - 10).toFixed(1)}
@@ -990,7 +985,7 @@ export default function EditorFigurasGeometria({
 
       {/* Propiedades del elemento seleccionado */}
       {seleccionado && !svgExternoOverride && (
-        <div className="p-3 rounded-xl bg-slate-950 border border-purple-800 space-y-3">
+        <div className="p-3 rounded-xl bg-slate-950 border border-purple-800 space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-arcade text-[8px] text-amber-300">
               EDITANDO: {seleccionado.tipo.toUpperCase()} • MANIJA AMARILLA = GIRAR • CELESTE = TAMAÑO
@@ -1004,31 +999,29 @@ export default function EditorFigurasGeometria({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div>
-              <label className="block text-[10px] text-slate-400">Posición X</label>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-400 mb-1">Posición X</label>
               <input
                 type="number"
                 value={Math.round(seleccionado.x)}
                 onChange={(e) => actualizarSeleccionado({ x: Number(e.target.value) || 0 })}
-                className="w-full px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
               />
             </div>
-            <div>
-              <label className="block text-[10px] text-slate-400">Posición Y</label>
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-400 mb-1">Posición Y</label>
               <input
                 type="number"
                 value={Math.round(seleccionado.y)}
                 onChange={(e) => actualizarSeleccionado({ y: Number(e.target.value) || 0 })}
-                className="w-full px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
               />
             </div>
 
-            <div>
-              <label className="block text-[10px] text-slate-400">
-                Girar (grados)
-              </label>
-              <div className="flex items-center gap-1.5">
+            <div className="min-w-0">
+              <label className="block text-[10px] text-amber-300 mb-1">Girar (grados)</label>
+              <div className="flex items-center gap-1">
                 <input
                   type="number"
                   min={-360}
@@ -1040,24 +1033,37 @@ export default function EditorFigurasGeometria({
                       rotacion: normalizarGrados(Number(e.target.value) || 0),
                     })
                   }
-                  className="w-16 px-1.5 py-1 rounded bg-[#140c28] border border-purple-800 text-amber-300 font-bold text-xs"
+                  className="w-16 min-w-0 px-1.5 py-1 rounded bg-[#140c28] border border-purple-800 text-amber-300 font-bold text-xs"
                 />
                 <span className="text-[11px] text-slate-400">°</span>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  value={seleccionado.rotacion}
-                  onChange={(e) => actualizarSeleccionado({ rotacion: Number(e.target.value) })}
-                  className="flex-1 accent-amber-400"
-                />
               </div>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                value={seleccionado.rotacion}
+                onChange={(e) => actualizarSeleccionado({ rotacion: Number(e.target.value) })}
+                className="w-full min-w-0 mt-1.5 accent-amber-400 block"
+              />
             </div>
 
-            <div>
-              <label className="block text-[10px] text-slate-400">
-                Escala ({seleccionado.escala.toFixed(2)}x)
+            <div className="min-w-0">
+              <label className="block text-[10px] text-cyan-300 mb-1">
+                Escala ({seleccionado.escala.toFixed(2)}×)
               </label>
+              <input
+                type="number"
+                min={0.3}
+                max={3.5}
+                step={0.05}
+                value={seleccionado.escala}
+                onChange={(e) =>
+                  actualizarSeleccionado({
+                    escala: Math.max(0.3, Math.min(3.5, Number(e.target.value) || 1)),
+                  })
+                }
+                className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-cyan-300 font-bold text-xs"
+              />
               <input
                 type="range"
                 min={0.3}
@@ -1065,37 +1071,37 @@ export default function EditorFigurasGeometria({
                 step={0.05}
                 value={seleccionado.escala}
                 onChange={(e) => actualizarSeleccionado({ escala: Number(e.target.value) })}
-                className="w-full accent-cyan-400"
+                className="w-full min-w-0 mt-1.5 accent-cyan-400 block"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-            <div>
-              <label className="block text-[10px] text-slate-400">Ancho / Radio</label>
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-400 mb-1">Ancho / Radio</label>
               <input
                 type="number"
                 value={Math.round(seleccionado.ancho)}
                 onChange={(e) =>
                   actualizarSeleccionado({ ancho: Math.max(12, Number(e.target.value) || 20) })
                 }
-                className="w-full px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
               />
             </div>
-            <div>
-              <label className="block text-[10px] text-slate-400">Alto</label>
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-400 mb-1">Alto</label>
               <input
                 type="number"
                 value={Math.round(seleccionado.alto)}
                 onChange={(e) =>
                   actualizarSeleccionado({ alto: Math.max(12, Number(e.target.value) || 20) })
                 }
-                className="w-full px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
               />
             </div>
             {seleccionado.tipo === 'poligono' && (
-              <div>
-                <label className="block text-[10px] text-slate-400">Lados del polígono</label>
+              <div className="min-w-0">
+                <label className="block text-[10px] text-slate-400 mb-1">Lados del polígono</label>
                 <input
                   type="number"
                   min={3}
@@ -1104,13 +1110,13 @@ export default function EditorFigurasGeometria({
                   onChange={(e) =>
                     actualizarSeleccionado({ lados: Math.max(3, Number(e.target.value) || 5) })
                   }
-                  className="w-full px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                  className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
                 />
               </div>
             )}
             {seleccionado.tipo === 'angulo' && (
-              <div>
-                <label className="block text-[10px] text-slate-400">Abertura ángulo (°)</label>
+              <div className="min-w-0">
+                <label className="block text-[10px] text-slate-400 mb-1">Abertura ángulo (°)</label>
                 <input
                   type="number"
                   min={10}
@@ -1121,12 +1127,12 @@ export default function EditorFigurasGeometria({
                       anguloGrados: Math.max(10, Number(e.target.value) || 45),
                     })
                   }
-                  className="w-full px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                  className="w-full min-w-0 px-2 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
                 />
               </div>
             )}
-            <div className="sm:col-span-2">
-              <label className="block text-[10px] text-slate-400">
+            <div className="sm:col-span-2 min-w-0">
+              <label className="block text-[10px] text-slate-400 mb-1">
                 Letra de vértice / Etiqueta / Ángulo
               </label>
               <input
@@ -1134,7 +1140,7 @@ export default function EditorFigurasGeometria({
                 value={seleccionado.texto}
                 onChange={(e) => actualizarSeleccionado({ texto: e.target.value })}
                 placeholder="Ej: A, B, C, 60°, 12 cm..."
-                className="w-full px-2.5 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                className="w-full min-w-0 px-2.5 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
               />
             </div>
           </div>

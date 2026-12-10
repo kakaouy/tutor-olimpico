@@ -5,17 +5,20 @@ import ModalCuentaExplorador from './ModalCuentaExplorador';
 import { PerfilExplorador } from '@/lib/supabase';
 import { ISLAS_POLIGONO } from '@/lib/planetaPoligonoData';
 import {
+  cargarCatalogoEstaciones,
   cargarClasesDocente,
   cargarRepositorioGlobal,
   ClaseDocente,
   EjercicioRepositorio,
+  EstacionModulo,
+  guardarCatalogoEstaciones,
   guardarClasesDocente,
   guardarRepositorioGlobal,
+  MisionSubmodulo,
 } from '@/lib/bancoDocenteStorage';
 import ArcadeBackdrop, { BiomaTipo } from './ArcadeBackdrop';
 import ZonaEntrenamientoGeometria from './ZonaEntrenamientoGeometria';
 import PanelDocente, {
-  RolDocenteSesion,
   SesionDocenteActiva,
 } from './PanelDocente';
 import PanelSuperAdmin from './PanelSuperAdmin';
@@ -55,6 +58,8 @@ interface MensajeChat {
 
 interface MundoGalaxia {
   id: string;
+  estacionId: string;
+  temaSlug: string;
   nombre: string;
   area: string;
   descripcion: string;
@@ -64,6 +69,7 @@ interface MundoGalaxia {
   coords: { x: number; y: number };
   niveles: number;
   estrellasMax: number;
+  misiones: MisionSubmodulo[];
 }
 
 const GRADOS_OLIMPICOS: {
@@ -77,82 +83,47 @@ const GRADOS_OLIMPICOS: {
   { nivel: 'IC', grado: '6.º Escuela', etiqueta: 'NIVEL IC', disponible: true },
 ];
 
-const MUNDOS_MATE_GALAXIA: MundoGalaxia[] = [
-  {
-    id: 'poligono',
-    nombre: 'Planeta Polígono',
-    area: 'Geometría y Razonamiento Espacial',
-    descripcion:
-      'Ángulos, perímetros escalonados, áreas por descomposición, círculos y cuerpos 3D.',
-    disponible: true,
-    badge: 'ACTIVO • NIVEL IC',
-    color: '#38BDF8',
-    coords: { x: 145, y: 315 },
-    niveles: 6,
-    estrellasMax: 18,
-  },
-  {
-    id: 'patrones',
-    nombre: 'Nebulosa Patrones',
-    area: 'Álgebra y Relaciones',
-    descripcion: 'Secuencias numéricas y visuales, balanzas en equilibrio y ecuaciones intuitivas.',
-    disponible: false,
-    badge: 'PRÓXIMA MISIÓN',
-    color: '#C084FC',
-    coords: { x: 285, y: 155 },
-    niveles: 5,
-    estrellasMax: 15,
-  },
-  {
-    id: 'conteo',
-    nombre: 'Constelación Conteo',
-    area: 'Combinatoria y Lógica',
-    descripcion: 'Caminos posibles, principios de conteo, paridad y deducción lógica.',
-    disponible: false,
-    badge: 'PRÓXIMA MISIÓN',
-    color: '#F472B6',
-    coords: { x: 455, y: 295 },
-    niveles: 5,
-    estrellasMax: 15,
-  },
-  {
-    id: 'proporcion',
-    nombre: 'Asteroide Proporción',
-    area: 'Fracciones, Razones y Medida',
-    descripcion: 'Repartos, escalas, porcentajes y comparaciones entre magnitudes.',
-    disponible: false,
-    badge: 'PRÓXIMA MISIÓN',
-    color: '#FBBF24',
-    coords: { x: 575, y: 135 },
-    niveles: 5,
-    estrellasMax: 15,
-  },
-  {
-    id: 'numeros',
-    nombre: 'Cúmulo Numérico',
-    area: 'Teoría de Números',
-    descripcion: 'Múltiplos, divisores, números primos, restos y criptoaritmética.',
-    disponible: false,
-    badge: 'PRÓXIMA MISIÓN',
-    color: '#34D399',
-    coords: { x: 695, y: 280 },
-    niveles: 5,
-    estrellasMax: 15,
-  },
-  {
-    id: 'omega',
-    nombre: 'Estación Olímpica Omega',
-    area: 'Simulacros Reales de Olimpíada',
-    descripcion:
-      'La gran arena final donde se combinan todos los mundos con problemas integradores.',
-    disponible: false,
-    badge: 'DESAFÍO FINAL',
-    color: '#F97316',
-    coords: { x: 745, y: 95 },
-    niveles: 6,
-    estrellasMax: 18,
-  },
+const COORDS_ESTACIONES: Array<{ x: number; y: number; color: string }> = [
+  { x: 145, y: 315, color: '#38BDF8' },
+  { x: 285, y: 155, color: '#C084FC' },
+  { x: 455, y: 295, color: '#F472B6' },
+  { x: 575, y: 135, color: '#FBBF24' },
+  { x: 695, y: 280, color: '#34D399' },
+  { x: 745, y: 95, color: '#F97316' },
+  { x: 82, y: 120, color: '#2DD4BF' },
 ];
+
+function construirMundosDesdeEstaciones(estaciones: EstacionModulo[]): MundoGalaxia[] {
+  const ordenadas = [...estaciones].sort((a, b) => a.orden - b.orden);
+  return ordenadas.map((est, idx) => {
+    const coord = COORDS_ESTACIONES[idx % COORDS_ESTACIONES.length];
+    const esGeometriaBase = est.slug === 'geometria';
+    const cantMisiones = Math.max(1, est.misiones.length);
+    const primeraMision = est.misiones[0];
+
+    return {
+      id: est.slug || est.id,
+      estacionId: est.id,
+      temaSlug: est.slug,
+      nombre: est.nombre,
+      area: `Tema: ${est.temaRepositorio} • Niveles ${est.niveles.join(' / ')}`,
+      descripcion:
+        primeraMision?.resumenTeorico ||
+        `Estación dedicada a ${est.temaRepositorio} con teoría, práctica guiada y misiones olímpicas.`,
+      disponible: esGeometriaBase ? true : est.activa && est.slug === 'geometria',
+      badge: esGeometriaBase
+        ? 'ACTIVO • NIVEL IC'
+        : est.esOlimpica
+        ? 'ESTACIÓN OLÍMPICA'
+        : 'PRÓXIMA MISIÓN',
+      color: coord.color,
+      coords: coord,
+      niveles: cantMisiones,
+      estrellasMax: cantMisiones * 3,
+      misiones: est.misiones,
+    };
+  });
+}
 
 const EQUIPO_BASICO = [
   {
@@ -213,7 +184,8 @@ export default function GalaxiaPlanetaPoligono({
   const [avatarNino, setAvatarNino] = useState<AvatarNinoId>('guri_estelar');
   const [modoExplorador, setModoExplorador] = useState(true);
   const [vista, setVista] = useState<VistaActual>('inicio');
-  const [mundoSeleccionadoId, setMundoSeleccionadoId] = useState<string>('poligono');
+  const [mundoSeleccionadoId, setMundoSeleccionadoId] = useState<string>('geometria');
+  const [misionSeleccionadaId, setMisionSeleccionadaId] = useState<string | null>(null);
 
   const [menuIzqAbierto, setMenuIzqAbierto] = useState<boolean>(false);
   const [menuDerAbierto, setMenuDerAbierto] = useState<boolean>(false);
@@ -221,6 +193,9 @@ export default function GalaxiaPlanetaPoligono({
   const [superAdminAbierto, setSuperAdminAbierto] = useState<boolean>(false);
   const [docenteSesion, setDocenteSesion] = useState<SesionDocenteActiva | null>(null);
 
+  const [estacionesCatalogo, setEstacionesCatalogo] = useState<EstacionModulo[]>(() =>
+    cargarCatalogoEstaciones()
+  );
   const [repositorioGlobal, setRepositorioGlobal] = useState<EjercicioRepositorio[]>(() =>
     cargarRepositorioGlobal()
   );
@@ -269,12 +244,21 @@ export default function GalaxiaPlanetaPoligono({
   }, []);
 
   useEffect(() => {
+    guardarCatalogoEstaciones(estacionesCatalogo);
+  }, [estacionesCatalogo]);
+
+  useEffect(() => {
     guardarRepositorioGlobal(repositorioGlobal);
   }, [repositorioGlobal]);
 
   useEffect(() => {
     guardarClasesDocente(clasesDocente);
   }, [clasesDocente]);
+
+  const mundosGalaxia = useMemo(
+    () => construirMundosDesdeEstaciones(estacionesCatalogo),
+    [estacionesCatalogo]
+  );
 
   const nombreVisibleNino = nombreJugador.trim() || 'GURI';
 
@@ -409,7 +393,12 @@ export default function GalaxiaPlanetaPoligono({
   };
 
   const mundoSeleccionado =
-    MUNDOS_MATE_GALAXIA.find((m) => m.id === mundoSeleccionadoId) || MUNDOS_MATE_GALAXIA[0];
+    mundosGalaxia.find((m) => m.id === mundoSeleccionadoId) || mundosGalaxia[0];
+  const misionActiva =
+    mundoSeleccionado?.misiones.find((m) => m.id === misionSeleccionadaId) ||
+    mundoSeleccionado?.misiones[0] ||
+    null;
+
   const islaSeleccionada =
     ISLAS_POLIGONO.find((i) => i.id === islaSeleccionadaId) || ISLAS_POLIGONO[0];
   const islaActiva = ISLAS_POLIGONO.find((i) => i.id === islaActivaId) || ISLAS_POLIGONO[0];
@@ -446,15 +435,21 @@ export default function GalaxiaPlanetaPoligono({
     setVista('galaxia');
   };
 
-  const irAMapaPlaneta = () => {
+  const irAMapaPlaneta = (misionId?: string) => {
     setMenuIzqAbierto(false);
     setMenuDerAbierto(false);
+    if (misionId) {
+      setMisionSeleccionadaId(misionId);
+    }
     setVista('mapa');
   };
 
-  const irAEntrenar = () => {
+  const irAEntrenar = (misionId?: string) => {
     setMenuIzqAbierto(false);
     setMenuDerAbierto(false);
+    if (misionId) {
+      setMisionSeleccionadaId(misionId);
+    }
     setVista('entrenar');
   };
 
@@ -539,6 +534,7 @@ export default function GalaxiaPlanetaPoligono({
 
   const consultarApiGauss = async (intentoTexto: string, diagnosticoTrampa?: string) => {
     setCargandoGauss(true);
+    const contextoTema = misionActiva?.contextoGauss;
     try {
       const res = await fetch('/api/tutor', {
         method: 'POST',
@@ -547,6 +543,12 @@ export default function GalaxiaPlanetaPoligono({
           modo: 'pista',
           nivelOlimpico: gradoSeleccionado,
           capsulaId: islaActiva.codigo,
+          tema: contextoTema?.temaNombre || islaActiva.nombre,
+          temaSlug: contextoTema?.temaSlug || mundoSeleccionado?.temaSlug || 'geometria',
+          subtema: contextoTema?.subtema || islaActiva.bloque,
+          estacionId: mundoSeleccionado?.estacionId || 'est-geometria',
+          misionId: misionActiva?.id || `mision-${islaActiva.id}`,
+          ragFiltroTema: contextoTema?.ragFiltroTema || mundoSeleccionado?.temaSlug || 'geometria',
           nivelArena: nivelArenaActual,
           enunciado: probActual.enunciado,
           intentoAlumno: intentoTexto,
@@ -609,10 +611,10 @@ export default function GalaxiaPlanetaPoligono({
       body: JSON.stringify({
         accion: 'registrar_intento',
         perfil_id: perfilExplorador.id,
-        mundo_id: 'poligono',
+        mundo_id: mundoSeleccionado?.id || 'geometria',
         isla_id: islaActiva.id,
         codigo_capsula: islaActiva.codigo,
-        tema: islaActiva.nombre,
+        tema: misionActiva?.contextoGauss.temaNombre || islaActiva.nombre,
         nivel_olimpiada: perfilExplorador.nivel_olimpiada || gradoSeleccionado,
         nivel_dificultad: nivelArenaActual,
         pregunta_titulo: probActual.titulo,
@@ -760,7 +762,7 @@ export default function GalaxiaPlanetaPoligono({
               onClick={irAGalaxia}
               className="btn-arcade hidden lg:inline-flex px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-arcade text-[9px]"
             >
-              🌌 MATE-GALAXIA
+              🌌 ESTACIONES
             </button>
           </div>
 
@@ -837,7 +839,7 @@ export default function GalaxiaPlanetaPoligono({
                 onClick={irAGalaxia}
                 className="btn-arcade w-full p-3 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 text-left text-xs font-bold text-purple-200 border border-purple-400/50"
               >
-                🌌 Mapa de la Mate-Galaxia
+                🌌 Mapa de Estaciones
               </button>
               <button
                 onClick={() => {
@@ -1126,7 +1128,7 @@ export default function GalaxiaPlanetaPoligono({
                 onClick={irAGalaxia}
                 className="btn-arcade mt-2 py-3.5 px-5 sm:px-6 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-400 to-amber-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-arcade text-[9px] sm:text-[10px] shadow-2xl border-2 border-amber-100 flex items-center gap-2.5"
               >
-                <span>🚀 COMENZAR AVENTURA POR LA MATE-GALAXIA</span>
+                <span>🚀 COMENZAR AVENTURA POR LAS ESTACIONES</span>
                 <span>▶</span>
               </button>
             </div>
@@ -1145,15 +1147,17 @@ export default function GalaxiaPlanetaPoligono({
                 Un espacio interactivo para dominar la{' '}
                 <strong className="text-cyan-300">Geometría</strong>, el{' '}
                 <strong className="text-purple-300">Álgebra</strong>, el{' '}
-                <strong className="text-pink-300">Conteo</strong> y el{' '}
-                <strong className="text-amber-300">Razonamiento Espacial</strong>: aprendé los
-                conceptos con esquemas visuales, entrená con ejercicios paso a paso, consultá
-                reglas cuando tengas dudas y conquistá los niveles de cada lugar junto a tu equipo.
+                <strong className="text-pink-300">Conteo</strong>, los{' '}
+                <strong className="text-emerald-300">Patrones</strong>, las{' '}
+                <strong className="text-amber-300">Proporciones</strong> y lo{' '}
+                <strong className="text-sky-300">Numérico</strong>: aprendé los conceptos con
+                esquemas visuales, entrená con ejercicios paso a paso, consultale a Gauss sobre el
+                tema y conquistá las misiones de cada estación.
               </p>
 
               <p className="text-[11px] text-emerald-200 leading-snug bg-emerald-950/65 border border-emerald-400/40 rounded-xl px-2.5 py-2">
-                Siempre te va a acompañar <strong>Gauss</strong>, tu ayudante robot, en todo lo
-                que necesites.
+                Siempre te va a acompañar <strong>Gauss</strong>, tu ayudante robot, con contexto
+                del tema en el que estés trabajando.
               </p>
 
               <div className="pt-0.5 flex items-center justify-between text-[11px] text-slate-200">
@@ -1191,14 +1195,15 @@ export default function GalaxiaPlanetaPoligono({
               </div>
               <div>
                 <div className="font-arcade text-[9px] text-amber-300 mb-1">
-                  MATE-GALAXIA • GRADO 6.º (NIVEL {gradoSeleccionado})
+                  ESTACIONES OLÍMPICAS • NIVEL {gradoSeleccionado}
                 </div>
                 <h2 className="text-lg sm:text-2xl font-bold text-white">
-                  ¿A qué lugar de la Mate-Galaxia viajamos hoy, {nombreVisibleNino}?
+                  ¿A qué estación viajamos hoy, {nombreVisibleNino}?
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-200 mt-0.5">
-                  Elegí un planeta o estación matemática. Dentro de cada destino vas a encontrar su
-                  zona de <strong>Entrenamiento y Teoría</strong> y su <strong>Mapa de Misiones</strong>.
+                  Cada estación corresponde a un tema (más la Estación Olímpica) y tiene sus
+                  misiones con <strong>Teoría</strong>, <strong>Entrenamiento</strong> y consultas
+                  delimitadas a <strong>Gauss</strong>.
                 </p>
               </div>
             </div>
@@ -1215,10 +1220,10 @@ export default function GalaxiaPlanetaPoligono({
             <div className="lg:col-span-8 panel-arcade p-3 sm:p-4 flex flex-col justify-between">
               <div className="flex items-center justify-between mb-2 px-1">
                 <span className="font-arcade text-[9px] sm:text-[10px] text-cyan-300">
-                  🌌 MAPA ESTELAR • 6 DESTINOS OLÍMPICOS
+                  🌌 MAPA DE ESTACIONES • {mundosGalaxia.length} ESTACIONES (IA · IB · IC)
                 </span>
                 <span className="text-xs text-amber-200 font-semibold">
-                  Hacé clic en un planeta para pilotear tu nave
+                  Hacé clic en una estación para explorar sus misiones
                 </span>
               </div>
 
@@ -1247,8 +1252,8 @@ export default function GalaxiaPlanetaPoligono({
                     <rect x="330" y="365" width="4" height="4" fill="#FFF" className="anim-star-2" />
                   </g>
 
-                  {MUNDOS_MATE_GALAXIA.slice(0, -1).map((orig, idx) => {
-                    const dest = MUNDOS_MATE_GALAXIA[idx + 1];
+                  {mundosGalaxia.slice(0, -1).map((orig, idx) => {
+                    const dest = mundosGalaxia[idx + 1];
                     return (
                       <line
                         key={orig.id}
@@ -1263,14 +1268,17 @@ export default function GalaxiaPlanetaPoligono({
                     );
                   })}
 
-                  {MUNDOS_MATE_GALAXIA.map((m) => {
-                    const selected = mundoSeleccionadoId === m.id;
+                  {mundosGalaxia.map((m) => {
+                    const selected = mundoSeleccionado.id === m.id;
                     return (
                       <g
                         key={m.id}
                         transform={`translate(${m.coords.x}, ${m.coords.y})`}
                         className="cursor-pointer"
-                        onClick={() => setMundoSeleccionadoId(m.id)}
+                        onClick={() => {
+                          setMundoSeleccionadoId(m.id);
+                          setMisionSeleccionadaId(m.misiones[0]?.id || null);
+                        }}
                       >
                         {selected && (
                           <circle
@@ -1314,9 +1322,9 @@ export default function GalaxiaPlanetaPoligono({
                         )}
 
                         <rect
-                          x="-78"
+                          x="-82"
                           y="32"
-                          width="156"
+                          width="164"
                           height="24"
                           rx="6"
                           fill={selected ? '#3b0764' : 'rgba(20, 12, 40, 0.94)'}
@@ -1327,7 +1335,7 @@ export default function GalaxiaPlanetaPoligono({
                           y="48"
                           textAnchor="middle"
                           fill={m.disponible ? '#FFFFFF' : '#94A3B8'}
-                          fontSize="11"
+                          fontSize="10.5"
                           fontWeight="bold"
                         >
                           {m.nombre}
@@ -1388,16 +1396,49 @@ export default function GalaxiaPlanetaPoligono({
                   {mundoSeleccionado.descripcion}
                 </p>
 
+                {mundoSeleccionado.misiones.length > 0 && (
+                  <div className="p-3 rounded-2xl bg-slate-950/90 border border-purple-800/80 space-y-1.5">
+                    <div className="font-arcade text-[8px] text-cyan-300">
+                      MISIONES DE ESTA ESTACIÓN ({mundoSeleccionado.misiones.length})
+                    </div>
+                    <div className="space-y-1">
+                      {mundoSeleccionado.misiones.map((mis) => {
+                        const activa = misionActiva?.id === mis.id;
+                        return (
+                          <button
+                            key={mis.id}
+                            type="button"
+                            onClick={() => setMisionSeleccionadaId(mis.id)}
+                            className={`w-full text-left px-2.5 py-1.5 rounded-xl text-xs transition flex items-center justify-between ${
+                              activa
+                                ? 'bg-purple-900/90 text-amber-300 border border-amber-400/50 font-bold'
+                                : 'text-slate-300 hover:bg-slate-900'
+                            }`}
+                          >
+                            <span className="truncate">
+                              {mis.orden}. {mis.titulo}
+                            </span>
+                            {mis.subtema && (
+                              <span className="text-[10px] text-slate-400 ml-2 shrink-0">
+                                {mis.niveles.join('/')}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-800 space-y-2">
                   <div className="font-arcade text-[8px] text-amber-300">
-                    ¿QUÉ HAY DENTRO DE ESTE DESTINO?
+                    ¿QUÉ HAY DENTRO DE CADA MISIÓN?
                   </div>
                   <ul className="text-xs text-slate-300 space-y-1.5">
-                    <li>📘 <strong>Teoría Visual:</strong> reglas y esquemas interactivos.</li>
+                    <li>📘 <strong>Teoría y Esquemas:</strong> reglas y dibujos del tema.</li>
                     <li>🎯 <strong>Entrenamiento:</strong> ejercicios guiados antes de competir.</li>
                     <li>
-                      🗺️ <strong>Mapa de {mundoSeleccionado.niveles} Misiones:</strong> niveles
-                      con 3 estrellas y ayuda de Gauss.
+                      🤖 <strong>Gauss con contexto del tema:</strong> consultas filtradas por tema.
                     </li>
                   </ul>
                 </div>
@@ -1406,23 +1447,23 @@ export default function GalaxiaPlanetaPoligono({
               {mundoSeleccionado.disponible ? (
                 <div className="space-y-2.5 pt-4">
                   <button
-                    onClick={irAMapaPlaneta}
+                    onClick={() => irAMapaPlaneta(misionActiva?.id)}
                     className="btn-arcade w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-arcade text-[10px] sm:text-xs shadow-lg border-2 border-amber-200"
                   >
                     🗺️ ENTRAR AL MAPA DE MISIONES ▶
                   </button>
 
                   <button
-                    onClick={irAEntrenar}
+                    onClick={() => irAEntrenar(misionActiva?.id)}
                     className="btn-arcade w-full py-3 px-4 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-arcade text-[9px] sm:text-[10px] border-2 border-cyan-200"
                   >
-                    📘 APRENDER TEORÍA Y ENTRENAR
+                    📘 TEORÍA Y ENTRENAMIENTO
                   </button>
                 </div>
               ) : (
                 <div className="pt-4">
                   <div className="w-full py-3.5 px-4 rounded-2xl bg-slate-950 border-2 border-slate-800 text-center font-arcade text-[9px] text-slate-400">
-                    🔒 MUNDO EN CONSTRUCCIÓN PARA PRÓXIMA VERSIÓN
+                    🔒 ESTACIÓN PREPARADA EN CATÁLOGO PARA PRÓXIMA VERSIÓN
                   </div>
                 </div>
               )}
@@ -1452,14 +1493,15 @@ export default function GalaxiaPlanetaPoligono({
               </div>
               <div>
                 <div className="font-arcade text-[9px] text-amber-300 mb-1">
-                  PLANETA POLÍGONO • NIVEL {gradoSeleccionado}
+                  {mundoSeleccionado.nombre.toUpperCase()} • NIVEL {gradoSeleccionado}
+                  {misionActiva ? ` • MISIÓN: ${misionActiva.titulo.toUpperCase()}` : ''}
                 </div>
                 <h2 className="text-lg sm:text-2xl font-bold text-white">
                   Mapa de Misiones Geométricas
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-200 mt-1 max-w-2xl">
-                  Elegí una isla temática para aterrizar junto a tu equipo o practicá primero en
-                  la Zona de Entrenamiento.
+                  Elegí una misión para aterrizar junto a tu equipo o practicá primero en la Zona de
+                  Teoría y Entrenamiento.
                 </p>
               </div>
             </div>
@@ -1469,10 +1511,10 @@ export default function GalaxiaPlanetaPoligono({
                 onClick={irAGalaxia}
                 className="btn-arcade px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-purple-300 font-arcade text-[8px] border border-purple-500/50"
               >
-                🌌 MATE-GALAXIA
+                🌌 ESTACIONES
               </button>
               <button
-                onClick={irAEntrenar}
+                onClick={() => irAEntrenar(misionActiva?.id)}
                 className="btn-arcade px-3.5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-arcade text-[8px]"
               >
                 📘 TEORÍA Y ENTRENAMIENTO
@@ -2149,7 +2191,8 @@ export default function GalaxiaPlanetaPoligono({
                       <div>
                         <div className="font-arcade text-[10px] text-white">GAUSS • TUTOR IA</div>
                         <div className="text-[11px] text-cyan-300">
-                          Pistas sin spoilear • Nivel {gradoSeleccionado}
+                          Contexto: {misionActiva?.contextoGauss.temaNombre || 'Geometría'} • Nivel{' '}
+                          {gradoSeleccionado}
                         </div>
                       </div>
                     </div>
@@ -2182,7 +2225,7 @@ export default function GalaxiaPlanetaPoligono({
                     {cargandoGauss && (
                       <div className="flex items-center gap-2.5 text-xs text-cyan-300">
                         <SpriteGauss mood="thinking" className="w-8 h-8 animate-pulse" />
-                        <span>Gauss está analizando tu razonamiento...</span>
+                        <span>Gauss está consultando el contexto del tema...</span>
                       </div>
                     )}
                     <div ref={chatEndRef} />
@@ -2194,7 +2237,7 @@ export default function GalaxiaPlanetaPoligono({
                       value={chatInput}
                       onChange={(e) => setChatInput(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && enviarChatGauss()}
-                      placeholder="Contale a Gauss tu duda o cómo lo pensás..."
+                      placeholder="Preguntale a Gauss sobre este tema..."
                       className="flex-1 px-3.5 py-2 rounded-xl bg-slate-950 border-2 border-purple-800 focus:border-cyan-400 focus:outline-none text-sm text-white"
                     />
                     <button
@@ -2254,7 +2297,7 @@ export default function GalaxiaPlanetaPoligono({
                   onClick={() => setVista('mapa')}
                   className="btn-arcade px-6 py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-arcade text-xs shadow-lg border-2 border-amber-200"
                 >
-                  VOLVER AL MAPA DEL PLANETA ▶
+                  VOLVER AL MAPA DE MISIONES ▶
                 </button>
                 <button
                   onClick={() => irAEtapa(4)}

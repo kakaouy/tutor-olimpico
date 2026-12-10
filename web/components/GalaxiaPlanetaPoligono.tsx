@@ -72,6 +72,14 @@ interface MundoGalaxia {
   misiones: MisionSubmodulo[];
 }
 
+interface FilaProgresoDb {
+  isla_id: number;
+  desbloqueada?: boolean;
+  estrellas?: number;
+  niveles_resueltos?: boolean[];
+  cartas_desbloqueadas?: string[];
+}
+
 const GRADOS_OLIMPICOS: {
   nivel: NivelOlimpico;
   grado: string;
@@ -354,7 +362,7 @@ export default function GalaxiaPlanetaPoligono({
     }
   };
 
-  const handleLoginExitoso = (perfil: PerfilExplorador, progresoDb?: any[]) => {
+  const handleLoginExitoso = (perfil: PerfilExplorador, progresoDb?: FilaProgresoDb[]) => {
     setPerfilExplorador(perfil);
     localStorage.setItem('gurilab_perfil_explorador', JSON.stringify(perfil));
     if (perfil.apodo_juego) setNombreJugador(perfil.apodo_juego);
@@ -469,7 +477,7 @@ export default function GalaxiaPlanetaPoligono({
 
   const irAEtapa = (num: number, idOverride?: number) => {
     const idTarget = idOverride ?? islaActivaId;
-    const targetIsla = ISLAS_POLIGONO.find((i) => i.id === idTarget)!;
+    const targetIsla = ISLAS_POLIGONO.find((i) => i.id === idTarget) ?? ISLAS_POLIGONO[0];
     setEtapaActual(num);
     setFbEtapa1(null);
     setFbEtapa2(null);
@@ -1393,8 +1401,17 @@ export default function GalaxiaPlanetaPoligono({
                 </div>
 
                 <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                  {mundoSeleccionado.descripcion}
+                  {misionActiva?.resumenTeorico || mundoSeleccionado.descripcion}
                 </p>
+
+                {misionActiva?.ejemploGuia && (
+                  <div className="p-3 rounded-2xl bg-purple-950/60 border border-purple-500/40 text-xs text-purple-100">
+                    <span className="font-arcade text-[8px] text-amber-300 block mb-1">
+                      EJEMPLO GUÍA • {misionActiva.titulo.toUpperCase()}
+                    </span>
+                    {misionActiva.ejemploGuia}
+                  </div>
+                )}
 
                 {mundoSeleccionado.misiones.length > 0 && (
                   <div className="p-3 rounded-2xl bg-slate-950/90 border border-purple-800/80 space-y-1.5">

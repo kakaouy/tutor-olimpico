@@ -234,7 +234,15 @@ function EsquemaSimetriaGiros() {
         stroke="#34D399"
         strokeWidth="2.2"
       />
-      <line x1="112" y1="86" x2="208" y2="86" stroke="#94A3B8" strokeWidth="1.2" strokeDasharray="3 3" />
+      <line
+        x1="112"
+        y1="86"
+        x2="208"
+        y2="86"
+        stroke="#94A3B8"
+        strokeWidth="1.2"
+        strokeDasharray="3 3"
+      />
     </svg>
   );
 }
@@ -386,7 +394,7 @@ export default function ZonaEntrenamientoGeometria({
             onClick={onVolverInicio}
             className="btn-arcade px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-cyan-300 font-arcade text-[8px] border border-cyan-500/40"
           >
-            ◀ MATE-GALAXIA
+            ◀ ESTACIONES
           </button>
           <button
             type="button"

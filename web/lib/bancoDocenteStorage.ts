@@ -962,3 +962,30 @@ export function guardarClasesDocente(clases: ClaseDocente[]): void {
     // ignorar
   }
 }
+
+export function eliminarEstacion(
+  estaciones: EstacionModulo[],
+  estacionId: string
+): EstacionModulo[] {
+  const next = estaciones
+    .filter((est) => est.id !== estacionId)
+    .map((est, idx) => ({ ...est, orden: idx + 1 }));
+  guardarCatalogoEstaciones(next);
+  return next;
+}
+
+export function eliminarMisionDeEstacion(
+  estaciones: EstacionModulo[],
+  estacionId: string,
+  misionId: string
+): EstacionModulo[] {
+  const next = estaciones.map((est) => {
+    if (est.id !== estacionId) return est;
+    const misiones = est.misiones
+      .filter((m) => m.id !== misionId)
+      .map((m, idx) => ({ ...m, orden: idx + 1 }));
+    return { ...est, misiones };
+  });
+  guardarCatalogoEstaciones(next);
+  return next;
+}

@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import EditorFigurasGeometria from '@/components/EditorFigurasGeometria';
 import {
+  cargarCatalogoEstaciones,
   cargarClasesDocente,
   cargarRepositorioGlobal,
   ClaseDocente,
   EjercicioRepositorio,
+  EstacionModulo,
   guardarClasesDocente,
   guardarRepositorioGlobal,
 } from '@/lib/bancoDocenteStorage';
@@ -39,6 +41,8 @@ interface ClaseApi {
   codigo_vinculo?: string;
   tema_guiado?: string | null;
   isla_guiada_id?: number | null;
+  estacion_id?: string | null;
+  mision_id?: string | null;
 }
 
 interface AlumnoApi {
@@ -110,6 +114,14 @@ export default function PanelDocente({
     onLoginDocente?.(next);
   };
 
+  // Catálogo modular de estaciones y misiones
+  const [estaciones] = useState<EstacionModulo[]>(() => cargarCatalogoEstaciones());
+
+  const estacionesActivas = useMemo(
+    () => [...estaciones].sort((a, b) => a.orden - b.orden),
+    [estaciones]
+  );
+
   // Formulario login / registro docente
   const [modoAuth, setModoAuth] = useState<'login' | 'registro'>('login');
   const [usernameInput, setUsernameInput] = useState('');
@@ -163,16 +175,38 @@ export default function PanelDocente({
   const [nombreClase, setNombreClase] = useState('');
   const [institucionClase, setInstitucionClase] = useState('');
   const [nivelClase, setNivelClase] = useState('IC');
+  const [estacionClaseId, setEstacionClaseId] = useState<string>(
+    estacionesActivas[0]?.id || ''
+  );
+  const [misionClaseId, setMisionClaseId] = useState<string>(
+    estacionesActivas[0]?.misiones[0]?.id || ''
+  );
   const [temaGuiado, setTemaGuiado] = useState('');
   const [islaGuiadaId, setIslaGuiadaId] = useState<string>('1');
+
+  const misionesDeEstacionClase = useMemo(() => {
+    const est = estacionesActivas.find((e) => e.id === estacionClaseId);
+    return est ? [...est.misiones].sort((a, b) => a.orden - b.orden) : [];
+  }, [estacionesActivas, estacionClaseId]);
 
   // Vincular explorador
   const [usernameNinoVincular, setUsernameNinoVincular] = useState('');
   const [claseVincularId, setClaseVincularId] = useState('');
 
-  // Crear ejercicio en repositorio
+  // Crear ejercicio en repositorio (alineado a Estación + Misión)
+  const [estacionEjId, setEstacionEjId] = useState<string>(
+    estacionesActivas[0]?.id || ''
+  );
+  const [misionEjId, setMisionEjId] = useState<string>(
+    estacionesActivas[0]?.misiones[0]?.id || ''
+  );
   const [tituloEj, setTituloEj] = useState('');
-  const [temaEj, setTemaEj] = useState('Perímetros y áreas');
+  const [temaEj, setTemaEj] = useState(
+    estacionesActivas[0]?.temaRepositorio || 'Perímetros y áreas'
+  );
+  const [subtemaEj, setSubtemaEj] = useState<string>(
+    estacionesActivas[0]?.misiones[0]?.subtema || ''
+  );
   const [enunciadoEj, setEnunciadoEj] = useState('');
   const [respuestaEj, setRespuestaEj] = useState('');
   const [unidadEj, setUnidadEj] = useState('');
@@ -181,6 +215,30 @@ export default function PanelDocente({
   const [pista2Ej, setPista2Ej] = useState('');
   const [svgEj, setSvgEj] = useState('');
   const [publicoEj, setPublicoEj] = useState(true);
+
+  const misionesDeEstacionEj = useMemo(() => {
+    const est = estacionesActivas.find((e) => e.id === estacionEjId);
+    return est ? [...est.misiones].sort((a, b) => a.orden - b.orden) : [];
+  }, [estacionesActivas, estacionEjId]);
+
+  const handleSeleccionarEstacionEj = (nuevaEstId: string) => {
+    setEstacionEjId(nuevaEstId);
+    const est = estacionesActivas.find((e) => e.id === nuevaEstId);
+    if (est) {
+      setTemaEj(est.temaRepositorio);
+      const primeraMision = [...est.misiones].sort((a, b) => a.orden - b.orden)[0];
+      setMisionEjId(primeraMision?.id || '');
+      setSubtemaEj(primeraMision?.subtema || est.subtemas[0] || '');
+    }
+  };
+
+  const handleSeleccionarMisionEj = (nuevaMisionId: string) => {
+    setMisionEjId(nuevaMisionId);
+    const mision = misionesDeEstacionEj.find((m) => m.id === nuevaMisionId);
+    if (mision?.subtema) {
+      setSubtemaEj(mision.subtema);
+    }
+  };
 
   const cargarDashboard = useCallback(async (docenteId: string) => {
     setCargandoDatos(true);
@@ -287,6 +345,9 @@ export default function PanelDocente({
       return;
     }
 
+    const estElegida = estacionesActivas.find((est) => est.id === estacionClaseId);
+    const temaFinal = temaGuiado.trim() || estElegida?.temaRepositorio || null;
+
     try {
       const res = await fetch('/api/docente', {
         method: 'POST',
@@ -297,7 +358,9 @@ export default function PanelDocente({
           nombre_clase: nombreClase.trim(),
           institucion: institucionClase.trim(),
           nivel_olimpiada: nivelClase,
-          tema_guiado: temaGuiado.trim() || null,
+          tema_guiado: temaFinal,
+          estacion_id: estElegida?.id || null,
+          mision_id: misionClaseId || null,
           isla_guiada_id: islaGuiadaId ? Number(islaGuiadaId) : null,
         }),
       });
@@ -363,6 +426,11 @@ export default function PanelDocente({
       return;
     }
 
+    const estElegida = estacionesActivas.find((est) => est.id === estacionEjId);
+    const misionElegida = misionesDeEstacionEj.find((m) => m.id === misionEjId);
+    const temaFinal = (temaEj.trim() || estElegida?.temaRepositorio || 'Geometría').trim();
+    const subtemaFinal = (subtemaEj || misionElegida?.subtema || '').trim() || undefined;
+
     const solucionFinal =
       solucionEj.trim() ||
       `Respuesta: ${respuestaEj.trim()}${unidadEj.trim() ? ` ${unidadEj.trim()}` : ''}`;
@@ -372,7 +440,10 @@ export default function PanelDocente({
 
     const ejLocal: EjercicioRepositorio = {
       id: `ej-${Date.now()}`,
-      tema: temaEj.trim() || 'Perímetros y áreas',
+      tema: temaFinal,
+      subtema: subtemaFinal,
+      estacionId: estElegida?.id,
+      misionId: misionElegida?.id,
       titulo: tituloEj.trim(),
       enunciado: enunciadoEj.trim(),
       respuesta: respuestaEj.trim(),
@@ -393,6 +464,9 @@ export default function PanelDocente({
           accion: 'crear_ejercicio_repo',
           docente_id: sesion?.id || undefined,
           tema: ejLocal.tema,
+          subtema: ejLocal.subtema || null,
+          estacion_id: ejLocal.estacionId || null,
+          mision_id: ejLocal.misionId || null,
           titulo: ejLocal.titulo,
           enunciado: ejLocal.enunciado,
           solucion_principal: solucionFinal,
@@ -424,7 +498,9 @@ export default function PanelDocente({
     setPista1Ej('');
     setPista2Ej('');
     setSvgEj('');
-    setMensajeEstado(`Ejercicio "${ejLocal.titulo}" guardado en el banco.`);
+    setMensajeEstado(
+      `Ejercicio "${ejLocal.titulo}" guardado en ${estElegida?.nombre || temaFinal}.`
+    );
   };
 
   return (
@@ -702,11 +778,50 @@ export default function PanelDocente({
                         <option value="6">Isla 6 • 3D / Volumen</option>
                       </select>
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-slate-400 mb-1">Estación</label>
+                        <select
+                          value={estacionClaseId}
+                          onChange={(e) => {
+                            const id = e.target.value;
+                            setEstacionClaseId(id);
+                            const est = estacionesActivas.find((item) => item.id === id);
+                            setMisionClaseId(est?.misiones[0]?.id || '');
+                            if (est) setTemaGuiado(est.temaRepositorio);
+                          }}
+                          className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
+                        >
+                          {estacionesActivas.map((est) => (
+                            <option key={est.id} value={est.id}>
+                              {est.nombre} ({est.temaRepositorio})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-slate-400 mb-1">Misión inicial</label>
+                        <select
+                          value={misionClaseId}
+                          onChange={(e) => setMisionClaseId(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
+                        >
+                          <option value="">Todas las misiones</option>
+                          {misionesDeEstacionClase.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.orden}. {m.titulo}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
                     <input
                       type="text"
                       value={temaGuiado}
                       onChange={(e) => setTemaGuiado(e.target.value)}
-                      placeholder="Tema guiado (opcional)"
+                      placeholder="Tema guiado (opcional, toma el de la estación)"
                       className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
                     />
                     <button
@@ -831,6 +946,40 @@ export default function PanelDocente({
                     <h3 className="font-bold text-sm text-amber-300">
                       Agregar ejercicio al banco
                     </h3>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-slate-400 mb-1">Estación</label>
+                        <select
+                          value={estacionEjId}
+                          onChange={(e) => handleSeleccionarEstacionEj(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
+                        >
+                          {estacionesActivas.map((est) => (
+                            <option key={est.id} value={est.id}>
+                              {est.nombre} ({est.temaRepositorio})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-slate-400 mb-1">Misión</label>
+                        <select
+                          value={misionEjId}
+                          onChange={(e) => handleSeleccionarMisionEj(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
+                        >
+                          <option value="">General de la estación</option>
+                          {misionesDeEstacionEj.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.orden}. {m.titulo}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
                     <input
                       type="text"
                       required
@@ -839,14 +988,23 @@ export default function PanelDocente({
                       placeholder="Título del ejercicio"
                       className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
                     />
-                    <input
-                      type="text"
-                      required
-                      value={temaEj}
-                      onChange={(e) => setTemaEj(e.target.value)}
-                      placeholder="Tema (ej. Perímetros y áreas)"
-                      className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
-                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={temaEj}
+                        onChange={(e) => setTemaEj(e.target.value)}
+                        placeholder="Tema (ej. Geometría, Álgebra...)"
+                        className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
+                      />
+                      <input
+                        type="text"
+                        value={subtemaEj}
+                        onChange={(e) => setSubtemaEj(e.target.value)}
+                        placeholder="Subtema (opcional)"
+                        className="w-full px-3 py-2 rounded-xl bg-[#140c28] border border-purple-700 text-white"
+                      />
+                    </div>
                     <textarea
                       rows={3}
                       required
@@ -918,27 +1076,36 @@ export default function PanelDocente({
                   </form>
 
                   <div className="lg:col-span-6 space-y-2.5">
-                    {repositorio.map((ej) => (
-                      <div
-                        key={ej.id}
-                        className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-800 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-sm text-white">{ej.titulo}</span>
-                          <span className="text-[11px] text-cyan-300">{ej.tema}</span>
+                    {repositorio.map((ej) => {
+                      const estMatch = estacionesActivas.find((e) => e.id === ej.estacionId);
+                      const misMatch = estMatch?.misiones.find((m) => m.id === ej.misionId);
+
+                      return (
+                        <div
+                          key={ej.id}
+                          className="p-3.5 rounded-2xl bg-slate-950/90 border border-purple-800 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-sm text-white">{ej.titulo}</span>
+                            <span className="text-[11px] text-cyan-300">
+                              {estMatch ? `${estMatch.nombre} · ` : ''}
+                              {ej.tema}
+                              {misMatch ? ` / ${misMatch.titulo}` : ''}
+                            </span>
+                          </div>
+                          <p className="text-slate-300">{ej.enunciado}</p>
+                          {ej.svgCode && (
+                            <div
+                              className="w-full max-h-40 rounded-lg overflow-hidden bg-[#0d071c] border border-purple-900/80 flex items-center justify-center p-1"
+                              dangerouslySetInnerHTML={{ __html: ej.svgCode }}
+                            />
+                          )}
+                          <div className="text-amber-300 font-semibold">
+                            Respuesta: {ej.respuesta} {ej.unidad || ''}
+                          </div>
                         </div>
-                        <p className="text-slate-300">{ej.enunciado}</p>
-                        {ej.svgCode && (
-                          <div
-                            className="w-full max-h-40 rounded-lg overflow-hidden bg-[#0d071c] border border-purple-900/80 flex items-center justify-center p-1"
-                            dangerouslySetInnerHTML={{ __html: ej.svgCode }}
-                          />
-                        )}
-                        <div className="text-amber-300 font-semibold">
-                          Respuesta: {ej.respuesta} {ej.unidad || ''}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}

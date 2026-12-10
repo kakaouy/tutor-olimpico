@@ -3,11 +3,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import EditorFigurasGeometria from './EditorFigurasGeometria';
 import {
+  actualizarEstacion,
+  agregarEstacion,
+  agregarMisionAEstacion,
+  cargarCatalogoEstaciones,
   cargarClasesDocente,
   cargarRepositorioGlobal,
   ClaseDocente,
   EjercicioRepositorio,
+  eliminarEstacion,
+  eliminarMisionDeEstacion,
+  EstacionModulo,
   guardarRepositorioGlobal,
+  NivelOlimpiadaEscolar,
 } from '@/lib/bancoDocenteStorage';
 
 interface PermisosEjercicio {
@@ -44,41 +52,50 @@ interface PanelSuperAdminProps {
 }
 
 const DIRECTORIO_BASE: Record<string, string[]> = {
-  'Ángulos y triángulos': [
-    'Suma de ángulos interiores',
-    'Triángulos isósceles y equiláteros',
-    'Lados divididos y proporciones',
-    'Ángulos exteriores y paralelas',
+  Numérico: [
+    'Valor posicional y descomposición',
+    'Paridad, múltiplos y divisores',
+    'Criterios y restos',
+    'Números capicúas y especiales',
   ],
-  'Perímetros y áreas': [
-    'Cuadrados y rectángulos',
-    'Áreas sombreadas',
-    'Descomposición y recorte',
-    'Relación base-altura',
+  Álgebra: [
+    'Balanzas y equivalencias',
+    'Criptoaritmética',
+    'Ecuaciones y valores desconocidos',
+    'Problemas de edades',
   ],
-  'Figuras compuestas': [
-    'Combinación de polígonos',
-    'Regiones con semicírculos o arcos',
-    'Completar o restar figuras',
+  Patrones: [
+    'Secuencias visuales',
+    'Secuencias numéricas',
+    'Ciclos y periodicidad',
+    'Generalización y sumas',
   ],
-  'Círculos y sectores': [
-    'Longitud y perímetro circular',
-    'Sectores y semicírculos',
-    'Tangencias y radios',
+  Conteo: [
+    'Listas y casos ordenados',
+    'Diagramas de árbol y combinaciones',
+    'Conteo en figuras y tableros',
+    'Caminos y posibilidades',
   ],
-  'Simetría y transformaciones': [
-    'Simetría axial y central',
-    'Giros y rotaciones',
-    'Traslaciones y teselados',
+  Proporciones: [
+    'Razones y escalas',
+    'Proporcionalidad directa',
+    'Fracciones y porcentajes simples',
+    'Comparación de razones',
   ],
-  'Cuerpos 3D y volumen': [
-    'Prismas y cubos',
-    'Desarrollos planos',
-    'Volumen y capacidad',
+  Geometría: [
+    'Ángulos y triángulos',
+    'Perímetros escalonados',
+    'Áreas por descomposición',
+    'Círculos, simetría y 3D',
+  ],
+  Olímpica: [
+    'Problemas combinados IA/IB/IC',
+    'Estrategia y razonamiento lógico',
+    'Simulacros por nivel',
   ],
 };
 
-const NIVELES = ['IA', 'IB', 'IC', 'II', 'III'];
+const NIVELES: NivelOlimpiadaEscolar[] = ['IA', 'IB', 'IC'];
 
 function normalizarEjercicios(items: EjercicioRepositorio[]): EjercicioSuperAdmin[] {
   return items.map((item) => ({ ...(item as EjercicioSuperAdmin) }));
@@ -96,6 +113,9 @@ export default function PanelSuperAdmin({
     cargarRepositorioGlobal()
   );
   const [clasesInternas] = useState<ClaseDocente[]>(() => cargarClasesDocente());
+  const [estaciones, setEstaciones] = useState<EstacionModulo[]>(() =>
+    cargarCatalogoEstaciones()
+  );
 
   const clases = clasesExternas ?? clasesInternas;
 
@@ -148,6 +168,14 @@ export default function PanelSuperAdmin({
     Object.entries(DIRECTORIO_BASE).forEach(([carpeta, subs]) => {
       tree[carpeta] = new Set(subs);
     });
+    estaciones.forEach((est) => {
+      const carpeta = est.temaRepositorio?.trim() || est.nombre;
+      if (!tree[carpeta]) tree[carpeta] = new Set();
+      est.subtemas.forEach((s) => tree[carpeta].add(s));
+      est.misiones.forEach((m) => {
+        if (m.subtema) tree[carpeta].add(m.subtema);
+      });
+    });
     ejercicios.forEach((ej) => {
       const carpeta = ej.tema?.trim() || 'Sin carpeta';
       if (!tree[carpeta]) tree[carpeta] = new Set();
@@ -156,10 +184,11 @@ export default function PanelSuperAdmin({
       }
     });
     return tree;
-  }, [ejercicios]);
+  }, [estaciones, ejercicios]);
 
   const carpetasDisponibles = useMemo(() => Object.keys(arbolDirectorio), [arbolDirectorio]);
 
+  const [vistaActiva, setVistaActiva] = useState<'ejercicios' | 'estaciones'>('ejercicios');
   const [carpetaActiva, setCarpetaActiva] = useState<string>('TODAS');
   const [subcarpetaActiva, setSubcarpetaActiva] = useState<string>('TODAS');
   const [filtroNivel, setFiltroNivel] = useState<string>('TODOS');
@@ -168,11 +197,35 @@ export default function PanelSuperAdmin({
   const [sincronizando, setSincronizando] = useState<boolean>(false);
   const [aviso, setAviso] = useState<string | null>(null);
 
+  // Estado formulario gestión modular de estaciones y misiones
+  const [estacionGestionId, setEstacionGestionId] = useState<string>(
+    estaciones[0]?.id || ''
+  );
+  const [nuevoNombreMistico, setNuevoNombreMistico] = useState<string>('');
+  const [nuevoTemaRepo, setNuevoTemaRepo] = useState<string>('');
+  const [nuevaEsOlimpica, setNuevaEsOlimpica] = useState<boolean>(false);
+
+  const [tituloNuevaMision, setTituloNuevaMision] = useState<string>('');
+  const [subtemaNuevaMision, setSubtemaNuevaMision] = useState<string>('');
+  const [resumenNuevaMision, setResumenNuevaMision] = useState<string>('');
+  const [ejemploNuevaMision, setEjemploNuevaMision] = useState<string>('');
+  const [focoNuevaMision, setFocoNuevaMision] = useState<string>('');
+
+  const estacionSeleccionada = useMemo(
+    () => estaciones.find((e) => e.id === estacionGestionId) || estaciones[0],
+    [estaciones, estacionGestionId]
+  );
+
+  // Editor de ejercicios
   const [ejercicioEditandoId, setEjercicioEditandoId] = useState<string | null>(null);
   const [modoEditorAbierto, setModoEditorAbierto] = useState<boolean>(false);
 
+  const [estacionEjSel, setEstacionEjSel] = useState<string>(estaciones[0]?.id || '');
+  const [misionEjSel, setMisionEjSel] = useState<string>(
+    estaciones[0]?.misiones[0]?.id || ''
+  );
   const [carpetaSel, setCarpetaSel] = useState<string>(
-    carpetasDisponibles[0] || 'Perímetros y áreas'
+    carpetasDisponibles[0] || 'Geometría'
   );
   const [carpetaNueva, setCarpetaNueva] = useState<string>('');
   const [subcarpetaSel, setSubcarpetaSel] = useState<string>('');
@@ -216,8 +269,11 @@ export default function PanelSuperAdmin({
               : [];
             return {
               id: String(row.id || `ej-${Date.now()}`),
-              tema: String(row.tema || 'Perímetros y áreas'),
+              tema: String(row.tema || 'Geometría'),
               subtema: typeof row.subtema === 'string' ? row.subtema : '',
+              estacionId:
+                typeof row.estacion_id === 'string' ? row.estacion_id : undefined,
+              misionId: typeof row.mision_id === 'string' ? row.mision_id : undefined,
               nivelOlimpiada: String(row.nivel_olimpiada || 'IC'),
               dificultad: String(row.dificultad_declarada || 'Media'),
               titulo: String(row.titulo || ''),
@@ -270,9 +326,89 @@ export default function PanelSuperAdmin({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Acciones modulares sobre Estaciones y Misiones
+  const handleAgregarEstacionModulo = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nuevoNombreMistico.trim() || !nuevoTemaRepo.trim()) {
+      setAviso('Indicá el nombre místico de la estación y el tema del repositorio.');
+      return;
+    }
+    const next = agregarEstacion(estaciones, {
+      nombre: nuevoNombreMistico.trim(),
+      temaRepositorio: nuevoTemaRepo.trim(),
+      subtemas: [],
+      niveles: ['IA', 'IB', 'IC'],
+      activa: true,
+      esOlimpica: nuevaEsOlimpica,
+    });
+    setEstaciones(next);
+    const creada = next.find(
+      (item) => item.nombre.toLowerCase() === nuevoNombreMistico.trim().toLowerCase()
+    );
+    if (creada) setEstacionGestionId(creada.id);
+    setNuevoNombreMistico('');
+    setNuevoTemaRepo('');
+    setNuevaEsOlimpica(false);
+    setAviso(`Estación "${nuevoNombreMistico.trim()}" agregada al catálogo.`);
+  };
+
+  const handleToggleEstacionActiva = (est: EstacionModulo) => {
+    const next = actualizarEstacion(estaciones, est.id, { activa: !est.activa });
+    setEstaciones(next);
+    setAviso(
+      `Estación "${est.nombre}" ${!est.activa ? 'activada' : 'desactivada'}.`
+    );
+  };
+
+  const handleQuitarEstacionModulo = (est: EstacionModulo) => {
+    const next = eliminarEstacion(estaciones, est.id);
+    setEstaciones(next);
+    if (estacionGestionId === est.id) {
+      setEstacionGestionId(next[0]?.id || '');
+    }
+    setAviso(`Estación "${est.nombre}" quitada del catálogo.`);
+  };
+
+  const handleAgregarMisionModulo = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!estacionSeleccionada || !tituloNuevaMision.trim()) {
+      setAviso('Seleccioná una estación e ingresá el título de la misión.');
+      return;
+    }
+    const next = agregarMisionAEstacion(estaciones, estacionSeleccionada.id, {
+      titulo: tituloNuevaMision.trim(),
+      subtema: subtemaNuevaMision.trim() || undefined,
+      niveles: estacionSeleccionada.niveles,
+      resumenTeorico:
+        resumenNuevaMision.trim() ||
+        `Exploración guiada de ${estacionSeleccionada.temaRepositorio}.`,
+      ejemploGuia: ejemploNuevaMision.trim() || '',
+      focoPedagogico: focoNuevaMision.trim() || undefined,
+    });
+    setEstaciones(next);
+    setTituloNuevaMision('');
+    setSubtemaNuevaMision('');
+    setResumenNuevaMision('');
+    setEjemploNuevaMision('');
+    setFocoNuevaMision('');
+    setAviso(
+      `Misión "${tituloNuevaMision.trim()}" agregada a ${estacionSeleccionada.nombre}.`
+    );
+  };
+
+  const handleQuitarMisionModulo = (misionId: string, tituloMision: string) => {
+    if (!estacionSeleccionada) return;
+    const next = eliminarMisionDeEstacion(
+      estaciones,
+      estacionSeleccionada.id,
+      misionId
+    );
+    setEstaciones(next);
+    setAviso(`Misión "${tituloMision}" quitada de ${estacionSeleccionada.nombre}.`);
+  };
+
   const limpiarFormulario = (carpetaDefecto?: string, subcarpetaDefecto?: string) => {
-    const cDef =
-      carpetaDefecto || (carpetaActiva !== 'TODAS' ? carpetaActiva : 'Perímetros y áreas');
+    const cDef = carpetaDefecto || (carpetaActiva !== 'TODAS' ? carpetaActiva : 'Geometría');
     const subs = Array.from(arbolDirectorio[cDef] || []);
     const sDef =
       subcarpetaDefecto !== undefined
@@ -281,7 +417,12 @@ export default function PanelSuperAdmin({
         ? subcarpetaActiva
         : subs[0] || '';
 
+    const estMatch =
+      estaciones.find((e) => e.temaRepositorio === cDef) || estaciones[0];
+
     setEjercicioEditandoId(null);
+    setEstacionEjSel(estMatch?.id || '');
+    setMisionEjSel(estMatch?.misiones[0]?.id || '');
     setCarpetaSel(cDef);
     setCarpetaNueva('');
     setSubcarpetaSel(sDef);
@@ -301,11 +442,18 @@ export default function PanelSuperAdmin({
     setPista1('');
     setPista2('');
     setSvgCode('');
+    setVistaActiva('ejercicios');
     setModoEditorAbierto(true);
   };
 
   const abrirParaEditar = (ej: EjercicioSuperAdmin) => {
     setEjercicioEditandoId(ej.id);
+    const estMatch =
+      estaciones.find((e) => e.id === ej.estacionId) ||
+      estaciones.find((e) => e.temaRepositorio === ej.tema);
+    setEstacionEjSel(estMatch?.id || '');
+    setMisionEjSel(ej.misionId || estMatch?.misiones[0]?.id || '');
+
     if (carpetasDisponibles.includes(ej.tema)) {
       setCarpetaSel(ej.tema);
       setCarpetaNueva('');
@@ -329,6 +477,7 @@ export default function PanelSuperAdmin({
     setPista1(ej.pistas?.[0] || '');
     setPista2(ej.pistas?.[1] || '');
     setSvgCode(ej.svgCode || '');
+    setVistaActiva('ejercicios');
     setModoEditorAbierto(true);
   };
 
@@ -383,6 +532,8 @@ export default function PanelSuperAdmin({
       id: ejercicioEditandoId || `sa-${Date.now()}`,
       tema: carpetaFinal,
       subtema: subcarpetaFinal || undefined,
+      estacionId: estacionEjSel || undefined,
+      misionId: misionEjSel || undefined,
       nivelOlimpiada: nivelSel,
       dificultad: dificultadSel,
       titulo: titulo.trim(),
@@ -415,6 +566,8 @@ export default function PanelSuperAdmin({
           es_publico: registro.esPublico,
           tema: carpetaFinal,
           subtema: subcarpetaFinal || null,
+          estacion_id: registro.estacionId || null,
+          mision_id: registro.misionId || null,
           nivel_olimpiada: nivelSel,
           dificultad_declarada: dificultadSel,
           titulo: registro.titulo,
@@ -493,6 +646,8 @@ export default function PanelSuperAdmin({
         es_publico: siguiente.esPublico !== false,
         tema: siguiente.tema,
         subtema: siguiente.subtema || null,
+        estacion_id: siguiente.estacionId || null,
+        mision_id: siguiente.misionId || null,
         nivel_olimpiada: siguiente.nivelOlimpiada || 'IC',
         dificultad_declarada: siguiente.dificultad || 'Media',
         titulo: siguiente.titulo,
@@ -550,6 +705,11 @@ export default function PanelSuperAdmin({
     [ejercicios, cursosPorEjercicio]
   );
 
+  const misionesDeEstacionEj = useMemo(() => {
+    const est = estaciones.find((e) => e.id === estacionEjSel);
+    return est ? [...est.misiones].sort((a, b) => a.orden - b.orden) : [];
+  }, [estaciones, estacionEjSel]);
+
   return (
     <div className="fixed inset-0 z-50 bg-neutral-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
       <div className="w-full max-w-6xl bg-neutral-900 text-neutral-100 border border-neutral-700 rounded-xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
@@ -559,11 +719,22 @@ export default function PanelSuperAdmin({
               Super-Admin · {adminNombre}
             </span>
             <h2 className="text-base sm:text-lg font-semibold text-white">
-              Administración de Ejercicios, Directorios y Cursos
+              Administración de Estaciones, Misiones y Ejercicios
             </h2>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setVistaActiva((v) => (v === 'estaciones' ? 'ejercicios' : 'estaciones'))
+              }
+              className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs text-neutral-200 border border-neutral-700"
+            >
+              {vistaActiva === 'estaciones'
+                ? '← Ver Ejercicios'
+                : `🪐 Estaciones y Misiones (${estaciones.length})`}
+            </button>
             <button
               type="button"
               onClick={() => void cargarDesdeServidor()}
@@ -591,14 +762,13 @@ export default function PanelSuperAdmin({
         <div className="px-5 py-2 bg-neutral-900/90 border-b border-neutral-800 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-400">
           <div className="flex flex-wrap items-center gap-4">
             <span>
+              Estaciones: <strong className="text-neutral-200">{estaciones.length}</strong>
+            </span>
+            <span>
               Total ejercicios: <strong className="text-neutral-200">{ejercicios.length}</strong>
             </span>
             <span>
               Cargados en cursos: <strong className="text-neutral-200">{totalAsignados}</strong>
-            </span>
-            <span>
-              Sin curso:{' '}
-              <strong className="text-neutral-200">{ejercicios.length - totalAsignados}</strong>
             </span>
             <span>
               Carpetas: <strong className="text-neutral-200">{carpetasDisponibles.length}</strong>
@@ -624,7 +794,7 @@ export default function PanelSuperAdmin({
               <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
                 <h3 className="text-sm font-semibold text-white">
                   {ejercicioEditandoId
-                    ? 'Editar ejercicio, etiquetas y figura'
+                    ? 'Editar ejercicio, estación/misión y figura'
                     : 'Subir nuevo ejercicio y figura'}
                 </h3>
                 <button
@@ -641,6 +811,47 @@ export default function PanelSuperAdmin({
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                 <div className="lg:col-span-6 space-y-3.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-neutral-400 mb-1">Estación</label>
+                      <select
+                        value={estacionEjSel}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setEstacionEjSel(id);
+                          const est = estaciones.find((item) => item.id === id);
+                          if (est) {
+                            setCarpetaSel(est.temaRepositorio);
+                            setMisionEjSel(est.misiones[0]?.id || '');
+                            setSubcarpetaSel(est.misiones[0]?.subtema || '');
+                          }
+                        }}
+                        className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
+                      >
+                        {estaciones.map((est) => (
+                          <option key={est.id} value={est.id}>
+                            {est.nombre} ({est.temaRepositorio})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-neutral-400 mb-1">Misión</label>
+                      <select
+                        value={misionEjSel}
+                        onChange={(e) => setMisionEjSel(e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg bg-neutral-950 border border-neutral-700 text-white"
+                      >
+                        <option value="">Sin misión específica</option>
+                        {misionesDeEstacionEj.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.orden}. {m.titulo}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-neutral-400 mb-1">Carpeta / Tema</label>
@@ -943,6 +1154,217 @@ export default function PanelSuperAdmin({
                 </div>
               </div>
             </form>
+          ) : vistaActiva === 'estaciones' ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs">
+              {/* Columna izquierda: agregar o administrar estaciones */}
+              <div className="lg:col-span-5 space-y-4">
+                <form
+                  onSubmit={handleAgregarEstacionModulo}
+                  className="bg-neutral-950 border border-neutral-800 rounded-lg p-4 space-y-3"
+                >
+                  <h3 className="text-sm font-semibold text-white">
+                    Agregar estación modular
+                  </h3>
+                  <div>
+                    <label className="block text-neutral-400 mb-1">
+                      Nombre místico visible
+                    </label>
+                    <input
+                      type="text"
+                      value={nuevoNombreMistico}
+                      onChange={(e) => setNuevoNombreMistico(e.target.value)}
+                      placeholder="ej. Estación Olímpica Omega"
+                      className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-neutral-400 mb-1">
+                      Tema / Eje del repositorio
+                    </label>
+                    <input
+                      type="text"
+                      value={nuevoTemaRepo}
+                      onChange={(e) => setNuevoTemaRepo(e.target.value)}
+                      placeholder="ej. Olímpica o Álgebra"
+                      className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                    />
+                  </div>
+                  <label className="flex items-center gap-2 text-neutral-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={nuevaEsOlimpica}
+                      onChange={(e) => setNuevaEsOlimpica(e.target.checked)}
+                    />
+                    <span>Marcar como estación olímpica destacada</span>
+                  </label>
+                  <button
+                    type="submit"
+                    className="w-full py-2 rounded-lg bg-white hover:bg-neutral-200 text-neutral-950 font-semibold"
+                  >
+                    + Agregar estación
+                  </button>
+                </form>
+
+                <div className="bg-neutral-950 border border-neutral-800 rounded-lg p-3 space-y-2">
+                  <div className="text-[11px] font-mono uppercase text-neutral-400 px-1">
+                    Estaciones registradas ({estaciones.length})
+                  </div>
+                  {estaciones.map((est) => {
+                    const sel = est.id === estacionSeleccionada?.id;
+                    return (
+                      <div
+                        key={est.id}
+                        className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 ${
+                          sel
+                            ? 'bg-neutral-800/90 border-neutral-600'
+                            : 'bg-neutral-900/70 border-neutral-800'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setEstacionGestionId(est.id)}
+                          className="text-left flex-1 min-w-0"
+                        >
+                          <div className="font-semibold text-white truncate">
+                            {est.nombre}
+                          </div>
+                          <div className="text-[11px] text-neutral-400 truncate">
+                            {est.temaRepositorio} · {est.misiones.length} misiones
+                          </div>
+                        </button>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleEstacionActiva(est)}
+                            className={`px-2 py-1 rounded text-[11px] font-medium border ${
+                              est.activa
+                                ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
+                                : 'bg-neutral-800 text-neutral-400 border-neutral-700'
+                            }`}
+                          >
+                            {est.activa ? 'Activa' : 'Pausada'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleQuitarEstacionModulo(est)}
+                            className="px-2 py-1 rounded text-[11px] bg-neutral-800 hover:bg-rose-950 text-rose-300 border border-neutral-700"
+                            title="Quitar estación"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Columna derecha: misiones de la estación seleccionada */}
+              <div className="lg:col-span-7 space-y-4">
+                {estacionSeleccionada ? (
+                  <>
+                    <form
+                      onSubmit={handleAgregarMisionModulo}
+                      className="bg-neutral-950 border border-neutral-800 rounded-lg p-4 space-y-3"
+                    >
+                      <h3 className="text-sm font-semibold text-white">
+                        Agregar misión a {estacionSeleccionada.nombre}
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={tituloNuevaMision}
+                          onChange={(e) => setTituloNuevaMision(e.target.value)}
+                          placeholder="Título de la misión"
+                          className="px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                        />
+                        <input
+                          type="text"
+                          value={subtemaNuevaMision}
+                          onChange={(e) => setSubtemaNuevaMision(e.target.value)}
+                          placeholder="Subtema (opcional)"
+                          className="px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                        />
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={resumenNuevaMision}
+                        onChange={(e) => setResumenNuevaMision(e.target.value)}
+                        placeholder="Resumen teórico para la misión..."
+                        className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                      />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={ejemploNuevaMision}
+                          onChange={(e) => setEjemploNuevaMision(e.target.value)}
+                          placeholder="Ejemplo guía (opcional)"
+                          className="px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                        />
+                        <input
+                          type="text"
+                          value={focoNuevaMision}
+                          onChange={(e) => setFocoNuevaMision(e.target.value)}
+                          placeholder="Foco pedagógico para Gauss (opcional)"
+                          className="px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-lg bg-white hover:bg-neutral-200 text-neutral-950 font-semibold"
+                      >
+                        + Agregar misión
+                      </button>
+                    </form>
+
+                    <div className="bg-neutral-950 border border-neutral-800 rounded-lg p-4 space-y-2.5">
+                      <div className="text-sm font-semibold text-white">
+                        Misiones de {estacionSeleccionada.nombre} (
+                        {estacionSeleccionada.misiones.length})
+                      </div>
+                      {estacionSeleccionada.misiones.length === 0 ? (
+                        <p className="text-neutral-400">
+                          Esta estación todavía no tiene misiones cargadas.
+                        </p>
+                      ) : (
+                        estacionSeleccionada.misiones.map((m) => (
+                          <div
+                            key={m.id}
+                            className="p-3 rounded-lg bg-neutral-900 border border-neutral-800 flex items-start justify-between gap-3"
+                          >
+                            <div className="space-y-1">
+                              <div className="font-semibold text-white">
+                                {m.orden}. {m.titulo}
+                              </div>
+                              {m.subtema && (
+                                <div className="text-[11px] text-neutral-400">
+                                  Subtema: {m.subtema}
+                                </div>
+                              )}
+                              {m.resumenTeorico && (
+                                <p className="text-neutral-300">{m.resumenTeorico}</p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleQuitarMisionModulo(m.id, m.titulo)}
+                              className="px-2.5 py-1 rounded bg-neutral-800 hover:bg-rose-950 text-rose-300 border border-neutral-700 text-[11px]"
+                            >
+                              Quitar
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-6 rounded-lg bg-neutral-950 border border-neutral-800 text-neutral-400">
+                    Creá o seleccioná una estación para administrar sus misiones.
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               <aside className="lg:col-span-3 bg-neutral-950 border border-neutral-800 rounded-lg p-3 space-y-2 text-xs">

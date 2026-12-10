@@ -16,6 +16,7 @@ export interface IslaResumen {
   titulo: string;
   subtitulo: string;
   disponible: boolean;
+  esOlimpica?: boolean;
 }
 
 interface MapaPlanetaProps {
@@ -43,6 +44,12 @@ const AVATARES: { id: AvatarId; nombre: string; rol: string }[] = [
   },
 ];
 
+const AVATAR_STORAGE_KEY = 'tutor_olimpico_avatar';
+
+function esAvatarValido(valor: string | null): valor is AvatarId {
+  return Boolean(valor && AVATARES.some((a) => a.id === valor));
+}
+
 function adaptarIslasAEstaciones(islas: IslaResumen[]): EstacionModulo[] {
   return [...islas]
     .sort((a, b) => a.orden - b.orden)
@@ -55,6 +62,7 @@ function adaptarIslasAEstaciones(islas: IslaResumen[]): EstacionModulo[] {
       niveles: ['IA', 'IB', 'IC'],
       orden: isla.orden,
       activa: isla.disponible,
+      esOlimpica: isla.esOlimpica,
       misiones: [
         {
           id: `${isla.id}-m1`,
@@ -84,19 +92,20 @@ export default function MapaPlaneta({
   onSeleccionarEstacion,
 }: MapaPlanetaProps) {
   const [avatarSeleccionado, setAvatarSeleccionado] = useState<AvatarId>('explorador-2');
-  const [catalogoLocal, setCatalogoLocal] = useState<EstacionModulo[]>([]);
+  const [catalogoLocal] = useState<EstacionModulo[]>(() => cargarCatalogoEstaciones());
 
   useEffect(() => {
-    const guardado = localStorage.getItem('tutor_olimpico_avatar') as AvatarId | null;
-    if (guardado && AVATARES.some((a) => a.id === guardado)) {
-      setAvatarSeleccionado(guardado);
+    const guardado = window.localStorage.getItem(AVATAR_STORAGE_KEY);
+    if (esAvatarValido(guardado)) {
+      // Sincroniza el avatar guardado al montar en cliente
+      const timer = window.setTimeout(() => setAvatarSeleccionado(guardado), 0);
+      return () => window.clearTimeout(timer);
     }
-    setCatalogoLocal(cargarCatalogoEstaciones());
   }, []);
 
   const elegirAvatar = (id: AvatarId) => {
     setAvatarSeleccionado(id);
-    localStorage.setItem('tutor_olimpico_avatar', id);
+    window.localStorage.setItem(AVATAR_STORAGE_KEY, id);
   };
 
   const estacionesVisibles = useMemo(() => {
@@ -107,7 +116,7 @@ export default function MapaPlaneta({
         ? catalogoLocal
         : islas && islas.length > 0
         ? adaptarIslasAEstaciones(islas)
-        : cargarCatalogoEstaciones();
+        : [];
 
     return [...base]
       .sort((a, b) => a.orden - b.orden)
@@ -117,7 +126,8 @@ export default function MapaPlaneta({
       });
   }, [estacionesProp, catalogoLocal, islas, nivelActivo]);
 
-  const avatarActual = AVATARES.find((a) => a.id === avatarSeleccionado) || AVATARES[0];
+  const avatarActual =
+    AVATARES.find((a) => a.id === avatarSeleccionado) || AVATARES[0];
   const cantidadActivas = estacionesVisibles.filter((e) => e.activa).length;
 
   return (
@@ -128,7 +138,7 @@ export default function MapaPlaneta({
           <div className="space-y-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 px-3 py-1 text-xs font-bold uppercase tracking-wider text-amber-300">
               <Compass className="h-3.5 w-3.5" />
-              GuriLab · Planeta Polígono (Niveles IA · IB · IC)
+              GuriLab · Mate-Galaxia (Niveles IA · IB · IC)
             </span>
             <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
               Mapa de Estaciones y Misiones
@@ -142,7 +152,8 @@ export default function MapaPlaneta({
           {/* Tarjetas de selección de personajes en SVG */}
           <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-4">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Tu Explorador Activo: <span className="text-sky-300">{avatarActual.nombre}</span>
+              Tu Explorador Activo:{' '}
+              <span className="text-sky-300">{avatarActual.nombre}</span>
             </p>
             <div className="grid grid-cols-3 gap-3">
               {AVATARES.map((av) => {
@@ -183,7 +194,9 @@ export default function MapaPlaneta({
 
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {estacionesVisibles.map((estacion) => {
-            const misionesOrdenadas = [...estacion.misiones].sort((a, b) => a.orden - b.orden);
+            const misionesOrdenadas = [...estacion.misiones].sort(
+              (a, b) => a.orden - b.orden
+            );
             const primeraMision = misionesOrdenadas[0];
 
             return (
@@ -216,10 +229,10 @@ export default function MapaPlaneta({
                   <h3 className="mt-3 text-lg font-bold text-white">{estacion.nombre}</h3>
 
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
-                    <span className="inline-flex items-center gap-1 rounded bg-slate-950 px-2 py-0.5 text-cyan-300 border border-slate-800">
+                    <span className="inline-flex items-center gap-1 rounded border border-slate-800 bg-slate-950 px-2 py-0.5 text-cyan-300">
                       <Layers className="h-3 w-3" /> {misionesOrdenadas.length} misiones
                     </span>
-                    <span className="rounded bg-slate-950 px-2 py-0.5 text-amber-200 border border-slate-800">
+                    <span className="rounded border border-slate-800 bg-slate-950 px-2 py-0.5 text-amber-200">
                       {estacion.niveles.join(' · ')}
                     </span>
                   </div>
@@ -232,12 +245,14 @@ export default function MapaPlaneta({
                             <button
                               type="button"
                               onClick={() => onSeleccionarEstacion(estacion, m.id)}
-                              className="w-full text-left rounded-lg px-2 py-1 hover:bg-slate-800/80 hover:text-amber-300 transition flex items-center justify-between gap-2"
+                              className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left transition hover:bg-slate-800/80 hover:text-amber-300"
                             >
                               <span className="truncate">
                                 {m.orden}. {m.titulo}
                               </span>
-                              <span className="text-[10px] text-sky-400 shrink-0">Abrir →</span>
+                              <span className="shrink-0 text-[10px] text-sky-400">
+                                Abrir →
+                              </span>
                             </button>
                           </li>
                         ) : (

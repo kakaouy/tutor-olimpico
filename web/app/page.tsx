@@ -1,4 +1,5 @@
 // web/app/page.tsx
+import { Suspense } from 'react';
 import { supabase } from '@/lib/supabase';
 import GalaxiaPlanetaPoligono from '@/components/GalaxiaPlanetaPoligono';
 
@@ -20,7 +21,15 @@ async function getCodigosActivos(): Promise<string[]> {
   }
 }
 
-export default async function HomePage() {
+async function GalaxiaConCapsulas() {
   const codigosActivosDb = await getCodigosActivos();
   return <GalaxiaPlanetaPoligono codigosActivosDb={codigosActivosDb} />;
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#140c28]" />}>
+      <GalaxiaConCapsulas />
+    </Suspense>
+  );
 }

@@ -267,6 +267,9 @@ export default function PanelSuperAdmin({
             const formasAlt = Array.isArray(row.formas_alternativas)
               ? (row.formas_alternativas as Array<{ razonamiento?: string }>)
               : [];
+            const respMultiples = Array.isArray(row.respuestas_multiples)
+              ? (row.respuestas_multiples as RespuestaItem[])
+              : undefined;
             return {
               id: String(row.id || `ej-${Date.now()}`),
               tema: String(row.tema || 'Geometría'),
@@ -283,6 +286,7 @@ export default function PanelSuperAdmin({
                   ? String(row.valor_numerico)
                   : String(row.solucion_principal || ''),
               unidad: typeof row.unidad === 'string' && row.unidad ? row.unidad : undefined,
+              respuestas: respMultiples,
               solucionExplicada: String(row.solucion_principal || ''),
               solucionAlternativa: formasAlt[0]?.razonamiento || undefined,
               pistas: [row.pista_1, row.pista_2].filter(
@@ -459,6 +463,7 @@ export default function PanelSuperAdmin({
       setCarpetaSel(ej.tema);
       setCarpetaNueva('');
     } else {
+      setCarpetaSel(carpetasDisponibles[0] || 'Geometría');
       setCarpetaNueva(ej.tema);
     }
     setSubcarpetaSel(ej.subtema || '');
@@ -470,9 +475,17 @@ export default function PanelSuperAdmin({
     setAutorSel(ej.autorDocente || adminNombre);
     setTitulo(ej.titulo);
     setEnunciado(ej.enunciado);
-    setRespuesta(ej.respuesta);
-    setUnidad(ej.unidad || '');
-    setRespuestasExtra(Array.isArray(ej.respuestas) ? ej.respuestas.slice(1) : []);
+
+    if (Array.isArray(ej.respuestas) && ej.respuestas.length > 0) {
+      setRespuesta(ej.respuestas[0].valor || '');
+      setUnidad(ej.respuestas[0].unidad || '');
+      setRespuestasExtra(ej.respuestas.slice(1));
+    } else {
+      setRespuesta(ej.respuesta);
+      setUnidad(ej.unidad || '');
+      setRespuestasExtra([]);
+    }
+
     setSolucionExplicada(ej.solucionExplicada || '');
     setSolucionAlternativa(ej.solucionAlternativa || '');
     setPista1(ej.pistas?.[0] || '');
@@ -480,6 +493,13 @@ export default function PanelSuperAdmin({
     setSvgCode(ej.svgCode || '');
     setVistaActiva('ejercicios');
     setModoEditorAbierto(true);
+  };
+
+  const eliminarEjercicioRepo = (ej: EjercicioSuperAdmin) => {
+    const next = ejercicios.filter((item) => item.id !== ej.id);
+    setEjercicios(next);
+    guardarRepositorioGlobal(next);
+    setAviso(`Ejercicio "${ej.titulo}" eliminado del repositorio.`);
   };
 
   const agregarRespuestaExtra = () => {
@@ -682,6 +702,7 @@ export default function PanelSuperAdmin({
           ? Number(siguiente.respuesta)
           : null,
         unidad: siguiente.unidad || '',
+        respuestas_multiples: siguiente.respuestas || undefined,
         formas_alternativas_texto: siguiente.solucionAlternativa || undefined,
         pista_1: siguiente.pistas?.[0] || null,
         pista_2: siguiente.pistas?.[1] || null,
@@ -1143,6 +1164,7 @@ export default function PanelSuperAdmin({
 
                   <div className="p-3 rounded-lg bg-neutral-950 border border-neutral-800 min-w-0">
                     <EditorFigurasGeometria
+                      key={ejercicioEditandoId || 'nuevo-ejercicio'}
                       svgInicial={svgCode}
                       onChangeSvg={(nuevo) => setSvgCode(nuevo)}
                     />
@@ -1557,6 +1579,14 @@ export default function PanelSuperAdmin({
                                 className="px-3 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-white border border-neutral-700 font-medium"
                               >
                                 Editar / Imagen
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => eliminarEjercicioRepo(ej)}
+                                className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-rose-950 text-rose-300 border border-neutral-700 font-medium"
+                                title="Eliminar ejercicio"
+                              >
+                                ×
                               </button>
                             </div>
                           </div>

@@ -11,9 +11,20 @@ export type TipoElementoGeo =
   | 'circulo'
   | 'semicirculo'
   | 'recta'
+  | 'flecha'
   | 'angulo'
+  | 'vertice'
   | 'etiqueta'
-  | 'vertice';
+  | 'tabla'
+  | 'libre';
+
+export type EstiloLineaGeo = 'entera' | 'punteada';
+export type PuntaFlechaGeo = 'fin' | 'ambas';
+
+export interface PuntoRelativo {
+  x: number;
+  y: number;
+}
 
 export interface ElementoGeo {
   id: string;
@@ -28,10 +39,15 @@ export interface ElementoGeo {
   fill: string;
   stroke: string;
   strokeWidth: number;
+  estiloLinea: EstiloLineaGeo;
+  puntaFlecha: PuntaFlechaGeo;
   opacidad: number;
   texto: string;
   colorTexto: string;
   anguloGrados: number;
+  puntos?: PuntoRelativo[];
+  cerrado?: boolean;
+  celdas?: string[][];
 }
 
 interface EditorFigurasGeometriaProps {
@@ -39,7 +55,7 @@ interface EditorFigurasGeometriaProps {
   onChangeSvg: (svg: string) => void;
 }
 
-type ModoArrastre = 'mover' | 'rotar' | 'redimensionar' | null;
+type ModoArrastre = 'mover' | 'rotar' | 'redimensionar' | 'escalar_grupo' | 'seleccion_caja' | null;
 
 let contadorIdElementoGeo = 0;
 
@@ -53,14 +69,28 @@ function generarIdElementoGeo(): string {
 
 const PALETA_COLORES = [
   '#38BDF8', // Cian
+  '#7DD3FC', // Celeste claro
   '#FACC15', // Ámbar
+  '#FDE047', // Amarillo suave
+  '#FB923C', // Naranja
   '#E879F9', // Fucsia
+  '#F472B6', // Rosa
   '#34D399', // Esmeralda
+  '#A3E635', // Lima
   '#F8796C', // Coral
   '#A78BFA', // Violeta
+  '#818CF8', // Índigo
   '#F8FAFC', // Blanco
   'transparent',
 ];
+
+function crearMatrizCeldas(filas: number, columnas: number, base?: string[][]): string[][] {
+  const f = Math.max(1, Math.min(8, filas));
+  const c = Math.max(1, Math.min(6, columnas));
+  return Array.from({ length: f }, (_, r) =>
+    Array.from({ length: c }, (__, col) => base?.[r]?.[col] ?? '')
+  );
+}
 
 function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): ElementoGeo {
   const offset = (index % 5) * 18;
@@ -81,6 +111,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(56,189,248,0.18)',
         stroke: '#38BDF8',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -100,6 +132,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(52,211,153,0.18)',
         stroke: '#34D399',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -119,6 +153,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(250,204,21,0.16)',
         stroke: '#FACC15',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -138,6 +174,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(167,139,250,0.2)',
         stroke: '#A78BFA',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -157,6 +195,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(56,189,248,0.2)',
         stroke: '#38BDF8',
         strokeWidth: 2.2,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -176,6 +216,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(232,121,249,0.16)',
         stroke: '#E879F9',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -195,6 +237,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(56,189,248,0.28)',
         stroke: '#38BDF8',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#F8FAFC',
@@ -214,9 +258,32 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'transparent',
         stroke: '#FACC15',
         strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '',
         colorTexto: '#FDE047',
+        anguloGrados: 0,
+      };
+    case 'flecha':
+      return {
+        id,
+        tipo,
+        x: 140 + offset,
+        y: 125 + offset,
+        ancho: 120,
+        alto: 24,
+        rotacion: 0,
+        escala: 1,
+        lados: 2,
+        fill: '#38BDF8',
+        stroke: '#38BDF8',
+        strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
+        opacidad: 1,
+        texto: '',
+        colorTexto: '#E0F2FE',
         anguloGrados: 0,
       };
     case 'angulo':
@@ -233,6 +300,8 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'rgba(250,204,21,0.14)',
         stroke: '#FACC15',
         strokeWidth: 2,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '40°',
         colorTexto: '#FDE047',
@@ -252,10 +321,67 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: '#140c28',
         stroke: '#FACC15',
         strokeWidth: 2,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: ['A', 'B', 'C', 'D', 'E', 'F'][index % 6],
         colorTexto: '#FDE047',
         anguloGrados: 0,
+      };
+    case 'tabla': {
+      const inicial = [
+        ['x', 'y'],
+        ['', ''],
+        ['', ''],
+      ];
+      return {
+        id,
+        tipo: 'tabla',
+        x: 210 + offset,
+        y: 125 + offset,
+        ancho: 132,
+        alto: 84,
+        rotacion: 0,
+        escala: 1,
+        lados: 2,
+        fill: 'rgba(20,12,40,0.92)',
+        stroke: '#38BDF8',
+        strokeWidth: 1.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
+        opacidad: 1,
+        texto: '',
+        colorTexto: '#F8FAFC',
+        anguloGrados: 0,
+        celdas: inicial,
+      };
+    }
+    case 'libre':
+      return {
+        id,
+        tipo: 'libre',
+        x: 210 + offset,
+        y: 130 + offset,
+        ancho: 90,
+        alto: 70,
+        rotacion: 0,
+        escala: 1,
+        lados: 3,
+        fill: 'rgba(251,146,60,0.2)',
+        stroke: '#FB923C',
+        strokeWidth: 2.5,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
+        opacidad: 1,
+        texto: '',
+        colorTexto: '#F8FAFC',
+        anguloGrados: 0,
+        puntos: [
+          { x: 0, y: -35 },
+          { x: 45, y: 35 },
+          { x: -45, y: 35 },
+        ],
+        cerrado: true,
       };
     case 'etiqueta':
     default:
@@ -272,12 +398,139 @@ function crearElementoPorDefecto(tipo: TipoElementoGeo, index: number): Elemento
         fill: 'transparent',
         stroke: 'transparent',
         strokeWidth: 0,
+        estiloLinea: 'entera',
+        puntaFlecha: 'fin',
         opacidad: 1,
         texto: '12 cm',
         colorTexto: '#67E8F9',
         anguloGrados: 0,
       };
   }
+}
+
+function normalizarElementoGeo(raw: Partial<ElementoGeo>, index: number): ElementoGeo {
+  const base = crearElementoPorDefecto(raw.tipo || 'cuadrado', index);
+  const puntosNorm = Array.isArray(raw.puntos)
+    ? raw.puntos
+        .filter((p) => p && typeof p.x === 'number' && typeof p.y === 'number')
+        .map((p) => ({ x: Number(p.x), y: Number(p.y) }))
+    : base.puntos;
+
+  const celdasNorm =
+    raw.tipo === 'tabla' || base.tipo === 'tabla'
+      ? Array.isArray(raw.celdas) && raw.celdas.length > 0
+        ? crearMatrizCeldas(
+            raw.celdas.length,
+            Math.max(1, ...raw.celdas.map((fila) => (Array.isArray(fila) ? fila.length : 1))),
+            raw.celdas
+          )
+        : base.celdas
+      : undefined;
+
+  return {
+    ...base,
+    ...raw,
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : generarIdElementoGeo(),
+    x: typeof raw.x === 'number' && !Number.isNaN(raw.x) ? raw.x : base.x,
+    y: typeof raw.y === 'number' && !Number.isNaN(raw.y) ? raw.y : base.y,
+    ancho: typeof raw.ancho === 'number' && !Number.isNaN(raw.ancho) ? raw.ancho : base.ancho,
+    alto: typeof raw.alto === 'number' && !Number.isNaN(raw.alto) ? raw.alto : base.alto,
+    rotacion:
+      typeof raw.rotacion === 'number' && !Number.isNaN(raw.rotacion) ? raw.rotacion : base.rotacion,
+    escala: typeof raw.escala === 'number' && !Number.isNaN(raw.escala) ? raw.escala : base.escala,
+    lados: typeof raw.lados === 'number' && !Number.isNaN(raw.lados) ? raw.lados : base.lados,
+    fill: typeof raw.fill === 'string' ? raw.fill : base.fill,
+    stroke: typeof raw.stroke === 'string' ? raw.stroke : base.stroke,
+    strokeWidth:
+      typeof raw.strokeWidth === 'number' && !Number.isNaN(raw.strokeWidth)
+        ? raw.strokeWidth
+        : base.strokeWidth,
+    estiloLinea: raw.estiloLinea === 'punteada' ? 'punteada' : 'entera',
+    puntaFlecha: raw.puntaFlecha === 'ambas' ? 'ambas' : 'fin',
+    opacidad:
+      typeof raw.opacidad === 'number' && !Number.isNaN(raw.opacidad) ? raw.opacidad : base.opacidad,
+    texto: typeof raw.texto === 'string' ? raw.texto : base.texto,
+    colorTexto: typeof raw.colorTexto === 'string' ? raw.colorTexto : base.colorTexto,
+    anguloGrados:
+      typeof raw.anguloGrados === 'number' && !Number.isNaN(raw.anguloGrados)
+        ? raw.anguloGrados
+        : base.anguloGrados,
+    puntos: puntosNorm,
+    cerrado: raw.cerrado !== undefined ? Boolean(raw.cerrado) : base.cerrado,
+    celdas: celdasNorm,
+  };
+}
+
+function construirElementoDesdePuntosAbsolutos(
+  puntosAbs: { x: number; y: number }[],
+  cerrado: boolean,
+  stroke: string,
+  fill: string,
+  estiloLinea: EstiloLineaGeo,
+  index: number
+): ElementoGeo {
+  const xs = puntosAbs.map((p) => p.x);
+  const ys = puntosAbs.map((p) => p.y);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+
+  const cx = Number(((minX + maxX) / 2).toFixed(1));
+  const cy = Number(((minY + maxY) / 2).toFixed(1));
+  const ancho = Math.max(24, Number((maxX - minX).toFixed(1)));
+  const alto = Math.max(24, Number((maxY - minY).toFixed(1)));
+
+  const puntosRel = puntosAbs.map((p) => ({
+    x: Number((p.x - cx).toFixed(1)),
+    y: Number((p.y - cy).toFixed(1)),
+  }));
+
+  const base = crearElementoPorDefecto('libre', index);
+  const strokeFinal = stroke || '#FB923C';
+  const fillFinal = cerrado
+    ? fill || (strokeFinal === '#F8FAFC' ? 'rgba(248,250,252,0.2)' : `${strokeFinal}33`)
+    : 'transparent';
+
+  return {
+    ...base,
+    id: generarIdElementoGeo(),
+    tipo: 'libre',
+    x: cx,
+    y: cy,
+    ancho,
+    alto,
+    lados: puntosRel.length,
+    stroke: strokeFinal,
+    fill: fillFinal,
+    estiloLinea,
+    puntos: puntosRel,
+    cerrado,
+  };
+}
+
+function extraerElementosDesdeSvgInicial(svgStr: string): ElementoGeo[] {
+  const limpio = svgStr.trim();
+  if (!limpio) return [];
+
+  const matchAttr = limpio.match(/data-gurilab-elementos="([^"]*)"/);
+  if (matchAttr && matchAttr[1]) {
+    try {
+      const jsonStr = matchAttr[1]
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>');
+      const parsed = JSON.parse(jsonStr);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.map((item, idx) => normalizarElementoGeo(item, idx));
+      }
+    } catch {
+      // Si el JSON no se puede leer, continúa sin fallar
+    }
+  }
+
+  return [];
 }
 
 function escapeXml(str: string): string {
@@ -307,11 +560,41 @@ function poligonoRegularPuntos(
 }
 
 function obtenerCajaBase(el: ElementoGeo) {
+  if (el.tipo === 'libre' && Array.isArray(el.puntos) && el.puntos.length > 0) {
+    let maxAbsX = 16;
+    let maxAbsY = 14;
+    for (const p of el.puntos) {
+      maxAbsX = Math.max(maxAbsX, Math.abs(p.x));
+      maxAbsY = Math.max(maxAbsY, Math.abs(p.y));
+    }
+    return {
+      halfW: maxAbsX + 8,
+      halfH: maxAbsY + 8,
+    };
+  }
   const baseW = Math.max(36, el.ancho);
   const baseH = Math.max(32, el.alto);
   return {
     halfW: baseW / 2 + 8,
     halfH: baseH / 2 + 8,
+  };
+}
+
+function obtenerCajaMundoElemento(el: ElementoGeo) {
+  const { halfW, halfH } = obtenerCajaBase(el);
+  const esc = el.escala || 1;
+  const rad = ((el.rotacion || 0) * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const hw = (halfW * cos + halfH * sin) * esc;
+  const hh = (halfW * sin + halfH * cos) * esc;
+  return {
+    minX: el.x - hw,
+    maxX: el.x + hw,
+    minY: el.y - hh,
+    maxY: el.y + hh,
+    cx: el.x,
+    cy: el.y,
   };
 }
 
@@ -321,43 +604,67 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
   const fill = el.fill || 'transparent';
   const sw = el.strokeWidth || 2;
   const op = el.opacidad ?? 1;
+  const dashAttr = el.estiloLinea === 'punteada' ? ` stroke-dasharray="7 5"` : '';
 
   let cuerpo = '';
   if (el.tipo === 'cuadrado') {
     const s = Math.max(20, el.ancho);
-    cuerpo = `<rect x="${(-s / 2).toFixed(1)}" y="${(-s / 2).toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    cuerpo = `<rect x="${(-s / 2).toFixed(1)}" y="${(-s / 2).toFixed(1)}" width="${s.toFixed(1)}" height="${s.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>`;
   } else if (el.tipo === 'rectangulo') {
     const w = Math.max(20, el.ancho);
     const h = Math.max(16, el.alto);
-    cuerpo = `<rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    cuerpo = `<rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>`;
   } else if (el.tipo === 'triangulo') {
     const w = Math.max(24, el.ancho);
     const h = Math.max(24, el.alto);
     const pts = `0,${(-h / 2).toFixed(1)} ${(-w / 2).toFixed(1)},${(h / 2).toFixed(1)} ${(w / 2).toFixed(1)},${(h / 2).toFixed(1)}`;
-    cuerpo = `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    cuerpo = `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>`;
   } else if (el.tipo === 'poligono') {
     const pts = poligonoRegularPuntos(0, 0, el.ancho / 2, el.alto / 2, el.lados || 5);
-    cuerpo = `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    cuerpo = `<polygon points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>`;
   } else if (el.tipo === 'poliedro') {
     const w = Math.max(30, el.ancho * 0.75);
     const h = Math.max(30, el.alto * 0.75);
     const d = Math.max(12, w * 0.35);
     cuerpo = `
-      <polygon points="${(-w / 2 + d).toFixed(1)},${(-h / 2 - d * 0.6).toFixed(1)} ${(w / 2 + d).toFixed(1)},${(-h / 2 - d * 0.6).toFixed(1)} ${(w / 2 + d).toFixed(1)},${(h / 2 - d * 0.6).toFixed(1)} ${(w / 2).toFixed(1)},${(h / 2).toFixed(1)} ${(-w / 2).toFixed(1)},${(h / 2).toFixed(1)} ${(-w / 2).toFixed(1)},${(-h / 2).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
-      <rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>
-      <line x1="${(-w / 2).toFixed(1)}" y1="${(-h / 2).toFixed(1)}" x2="${(-w / 2 + d).toFixed(1)}" y2="${(-h / 2 - d * 0.6).toFixed(1)}" stroke="${stroke}" stroke-width="${sw * 0.85}"/>
-      <line x1="${(w / 2).toFixed(1)}" y1="${(-h / 2).toFixed(1)}" x2="${(w / 2 + d).toFixed(1)}" y2="${(-h / 2 - d * 0.6).toFixed(1)}" stroke="${stroke}" stroke-width="${sw * 0.85}"/>
-      <line x1="${(w / 2).toFixed(1)}" y1="${(h / 2).toFixed(1)}" x2="${(w / 2 + d).toFixed(1)}" y2="${(h / 2 - d * 0.6).toFixed(1)}" stroke="${stroke}" stroke-width="${sw * 0.85}"/>
+      <polygon points="${(-w / 2 + d).toFixed(1)},${(-h / 2 - d * 0.6).toFixed(1)} ${(w / 2 + d).toFixed(1)},${(-h / 2 - d * 0.6).toFixed(1)} ${(w / 2 + d).toFixed(1)},${(h / 2 - d * 0.6).toFixed(1)} ${(w / 2).toFixed(1)},${(h / 2).toFixed(1)} ${(-w / 2).toFixed(1)},${(h / 2).toFixed(1)} ${(-w / 2).toFixed(1)},${(-h / 2).toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>
+      <rect x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>
+      <line x1="${(-w / 2).toFixed(1)}" y1="${(-h / 2).toFixed(1)}" x2="${(-w / 2 + d).toFixed(1)}" y2="${(-h / 2 - d * 0.6).toFixed(1)}" stroke="${stroke}" stroke-width="${sw * 0.85}"${dashAttr}/>
+      <line x1="${(w / 2).toFixed(1)}" y1="${(-h / 2).toFixed(1)}" x2="${(w / 2 + d).toFixed(1)}" y2="${(-h / 2 - d * 0.6).toFixed(1)}" stroke="${stroke}" stroke-width="${sw * 0.85}"${dashAttr}/>
+      <line x1="${(w / 2).toFixed(1)}" y1="${(h / 2).toFixed(1)}" x2="${(w / 2 + d).toFixed(1)}" y2="${(h / 2 - d * 0.6).toFixed(1)}" stroke="${stroke}" stroke-width="${sw * 0.85}"${dashAttr}/>
     `;
   } else if (el.tipo === 'circulo') {
     const r = Math.max(14, el.ancho / 2);
-    cuerpo = `<circle cx="0" cy="0" r="${r.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    cuerpo = `<circle cx="0" cy="0" r="${r.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>`;
   } else if (el.tipo === 'semicirculo') {
     const r = Math.max(16, el.ancho / 2);
-    cuerpo = `<path d="M ${(-r).toFixed(1)},0 A ${r.toFixed(1)},${r.toFixed(1)} 0 0,1 ${r.toFixed(1)},0 Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    cuerpo = `<path d="M ${(-r).toFixed(1)},0 A ${r.toFixed(1)},${r.toFixed(1)} 0 0,1 ${r.toFixed(1)},0 Z" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>`;
   } else if (el.tipo === 'recta') {
     const len = Math.max(24, el.ancho);
-    cuerpo = `<line x1="${(-len / 2).toFixed(1)}" y1="0" x2="${(len / 2).toFixed(1)}" y2="0" stroke="${stroke}" stroke-width="${Math.max(1.5, sw)}"/>`;
+    cuerpo = `<line x1="${(-len / 2).toFixed(1)}" y1="0" x2="${(len / 2).toFixed(1)}" y2="0" stroke="${stroke}" stroke-width="${Math.max(1.5, sw)}" stroke-linecap="round"${dashAttr}/>`;
+  } else if (el.tipo === 'flecha') {
+    const len = Math.max(32, el.ancho);
+    const halfLen = len / 2;
+    const headLen = Math.min(16, Math.max(8, len * 0.16));
+    const headHalf = Math.min(9, Math.max(5, headLen * 0.65));
+    const xEndLine = halfLen - headLen;
+    const xStartLine = el.puntaFlecha === 'ambas' ? -halfLen + headLen : -halfLen;
+    const cabezaFin = `${halfLen.toFixed(1)},0 ${xEndLine.toFixed(1)},${(-headHalf).toFixed(1)} ${xEndLine.toFixed(1)},${headHalf.toFixed(1)}`;
+    const cabezaInicio =
+      el.puntaFlecha === 'ambas'
+        ? `<polygon points="${(-halfLen).toFixed(1)},0 ${(-xEndLine).toFixed(1)},${(-headHalf).toFixed(1)} ${(-xEndLine).toFixed(1)},${headHalf.toFixed(1)}" fill="${stroke}"/>`
+        : '';
+
+    cuerpo = `
+      <line x1="${xStartLine.toFixed(1)}" y1="0" x2="${xEndLine.toFixed(1)}" y2="0" stroke="${stroke}" stroke-width="${Math.max(1.8, sw)}" stroke-linecap="round"${dashAttr}/>
+      <polygon points="${cabezaFin}" fill="${stroke}"/>
+      ${cabezaInicio}
+      ${
+        el.texto
+          ? `<text x="0" y="-8" text-anchor="middle" fill="${el.colorTexto || '#E0F2FE'}" font-size="11" font-weight="bold">${escapeXml(el.texto)}</text>`
+          : ''
+      }
+    `;
   } else if (el.tipo === 'angulo') {
     const r = Math.max(16, el.ancho * 0.65);
     const rad = ((el.anguloGrados || 45) * Math.PI) / 180;
@@ -368,9 +675,9 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
     const ay = -arcR * Math.sin(rad);
     const largeArc = (el.anguloGrados || 45) > 180 ? 1 : 0;
     cuerpo = `
-      <line x1="0" y1="0" x2="${r.toFixed(1)}" y2="0" stroke="${stroke}" stroke-width="${sw}"/>
-      <line x1="0" y1="0" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${stroke}" stroke-width="${sw}"/>
-      <path d="M ${arcR.toFixed(1)},0 A ${arcR.toFixed(1)},${arcR.toFixed(1)} 0 ${largeArc},0 ${ax.toFixed(1)},${ay.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(1.5, sw * 0.8)}"/>
+      <line x1="0" y1="0" x2="${r.toFixed(1)}" y2="0" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>
+      <line x1="0" y1="0" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${stroke}" stroke-width="${sw}"${dashAttr}/>
+      <path d="M ${arcR.toFixed(1)},0 A ${arcR.toFixed(1)},${arcR.toFixed(1)} 0 ${largeArc},0 ${ax.toFixed(1)},${ay.toFixed(1)}" fill="${fill}" stroke="${stroke}" stroke-width="${Math.max(1.5, sw * 0.8)}"${dashAttr}/>
       ${
         el.texto
           ? `<text x="${(arcR + 10).toFixed(1)}" y="-6" fill="${el.colorTexto || '#FDE047'}" font-size="11" font-weight="bold">${escapeXml(el.texto)}</text>`
@@ -379,14 +686,68 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
     `;
   } else if (el.tipo === 'vertice') {
     cuerpo = `
-      <circle cx="0" cy="0" r="10" fill="${fill || '#140c28'}" stroke="${stroke}" stroke-width="${Math.max(1.5, sw)}"/>
+      <circle cx="0" cy="0" r="10" fill="${fill || '#140c28'}" stroke="${stroke}" stroke-width="${Math.max(1.5, sw)}"${dashAttr}/>
       <text x="0" y="4" text-anchor="middle" fill="${el.colorTexto || '#FDE047'}" font-size="11" font-weight="bold">${escapeXml(el.texto || 'A')}</text>
     `;
+  } else if (el.tipo === 'tabla') {
+    const matriz =
+      Array.isArray(el.celdas) && el.celdas.length > 0
+        ? el.celdas
+        : [
+            ['x', 'y'],
+            ['', ''],
+          ];
+    const filasCount = matriz.length;
+    const colsCount = Math.max(1, ...matriz.map((f) => f.length));
+    const w = Math.max(54, el.ancho);
+    const h = Math.max(36, el.alto);
+    const cellW = w / colsCount;
+    const cellH = h / filasCount;
+    const borderStyle =
+      el.estiloLinea === 'punteada'
+        ? `1px dashed ${stroke}`
+        : `1px solid ${stroke}`;
+    const bgTabla = fill && fill !== 'transparent' ? fill : 'rgba(20,12,40,0.92)';
+
+    const filasHtml = matriz
+      .map((fila, rIdx) => {
+        const colsHtml = Array.from({ length: colsCount }, (__, cIdx) => {
+          const val = fila[cIdx] ?? '';
+          return `<td style="border:${borderStyle};padding:2px 4px;text-align:center;vertical-align:middle;width:${(100 / colsCount).toFixed(2)}%;height:${cellH.toFixed(1)}px;color:${escapeXml(el.colorTexto || '#F8FAFC')};font-size:11px;font-weight:${rIdx === 0 ? '700' : '500'};line-height:1.15;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;">${escapeXml(val)}</td>`;
+        }).join('');
+        return `<tr>${colsHtml}</tr>`;
+      })
+      .join('');
+
+    cuerpo = `
+      <foreignObject x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;box-sizing:border-box;background:${bgTabla};border:${borderStyle};border-radius:4px;overflow:hidden;">
+          <table style="width:100%;height:100%;border-collapse:collapse;table-layout:fixed;">
+            <tbody>${filasHtml}</tbody>
+          </table>
+        </div>
+      </foreignObject>
+    `;
+  } else if (el.tipo === 'libre') {
+    const ptsArr = Array.isArray(el.puntos) && el.puntos.length > 0 ? el.puntos : [{ x: 0, y: 0 }];
+    const ptsStr = ptsArr.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    if (el.cerrado !== false && ptsArr.length >= 3) {
+      cuerpo = `<polygon points="${ptsStr}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"${dashAttr}/>`;
+    } else {
+      cuerpo = `<polyline points="${ptsStr}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`;
+    }
   } else if (el.tipo === 'etiqueta') {
     cuerpo = `<text x="0" y="4" text-anchor="middle" fill="${el.colorTexto || '#67E8F9'}" font-size="12" font-weight="bold">${escapeXml(el.texto || 'Etiqueta')}</text>`;
   }
 
-  if (el.tipo !== 'angulo' && el.tipo !== 'vertice' && el.tipo !== 'etiqueta' && el.texto) {
+  if (
+    el.tipo !== 'angulo' &&
+    el.tipo !== 'vertice' &&
+    el.tipo !== 'etiqueta' &&
+    el.tipo !== 'flecha' &&
+    el.tipo !== 'tabla' &&
+    el.texto
+  ) {
     cuerpo += `<text x="0" y="4" text-anchor="middle" fill="${el.colorTexto || '#F8FAFC'}" font-size="11" font-weight="bold">${escapeXml(el.texto)}</text>`;
   }
 
@@ -409,7 +770,8 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
 
 export function construirSvgDesdeElementos(elementos: ElementoGeo[]): string {
   const contenido = elementos.map((el) => renderElementoSvgString(el, false)).join('\n  ');
-  return `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg">
+  const serialized = escapeXml(JSON.stringify(elementos));
+  return `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg" data-gurilab-elementos="${serialized}">
   <rect width="420" height="260" rx="12" fill="#0d071c"/>
   ${contenido}
 </svg>`;
@@ -426,19 +788,47 @@ export default function EditorFigurasGeometria({
   svgInicial,
   onChangeSvg,
 }: EditorFigurasGeometriaProps) {
-  const [elementos, setElementos] = useState<ElementoGeo[]>([]);
-  const [seleccionadoId, setSeleccionadoId] = useState<string | null>(null);
-  const [svgExternoOverride, setSvgExternoOverride] = useState<string | null>(
-    svgInicial?.trim() ? svgInicial : null
+  const elementosIniciales = useMemo(
+    () => (svgInicial?.trim() ? extraerElementosDesdeSvgInicial(svgInicial) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
   );
+
+  const [elementos, setElementos] = useState<ElementoGeo[]>(elementosIniciales);
+  const [seleccionadosIds, setSeleccionadosIds] = useState<string[]>(() =>
+    elementosIniciales.length > 0 ? [elementosIniciales[elementosIniciales.length - 1].id] : []
+  );
+  const [svgExternoOverride, setSvgExternoOverride] = useState<string | null>(() => {
+    const limpio = svgInicial?.trim() || '';
+    if (!limpio) return null;
+    return elementosIniciales.length > 0 ? null : limpio;
+  });
+
+  // Modo dibujo libre punto a punto
+  const [dibujandoLibre, setDibujandoLibre] = useState<boolean>(false);
+  const [puntosLibresActuales, setPuntosLibresActuales] = useState<{ x: number; y: number }[]>([]);
+  const [cursorLibre, setCursorLibre] = useState<{ x: number; y: number } | null>(null);
+  const [colorTrazoLibre, setColorTrazoLibre] = useState<string>('#FB923C');
+  const [colorRellenoLibre, setColorRellenoLibre] = useState<string>('rgba(251,146,60,0.2)');
+  const [estiloLineaLibre, setEstiloLineaLibre] = useState<EstiloLineaGeo>('entera');
 
   const [arrastrandoId, setArrastrandoId] = useState<string | null>(null);
   const [modoArrastre, setModoArrastre] = useState<ModoArrastre>(null);
   const [offsetDrag, setOffsetDrag] = useState<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
-  const [inicioResize, setInicioResize] = useState<{
+  const [inicioGrupoDrag, setInicioGrupoDrag] = useState<{
+    origenX: number;
+    origenY: number;
+    centroX: number;
+    centroY: number;
     distInicial: number;
-    escalaInicial: number;
-  }>({ distInicial: 50, escalaInicial: 1 });
+    instantanea: ElementoGeo[];
+  } | null>(null);
+  const [cajaSeleccion, setCajaSeleccion] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
   const seMovioDuranteDragRef = useRef<boolean>(false);
 
   const [imagenUrl, setImagenUrl] = useState<string | null>(null);
@@ -451,18 +841,59 @@ export default function EditorFigurasGeometria({
 
   useEffect(() => {
     const limpio = svgInicial?.trim() || '';
-    if (limpio && elementos.length === 0) {
-      setSvgExternoOverride(limpio);
-    } else if (!limpio && elementos.length === 0) {
+    if (!limpio) {
+      if (elementos.length === 0) setSvgExternoOverride(null);
+      return;
+    }
+    const extraidos = extraerElementosDesdeSvgInicial(limpio);
+    if (extraidos.length > 0 && elementos.length === 0) {
+      setElementos(extraidos);
+      setSeleccionadosIds([extraidos[extraidos.length - 1].id]);
       setSvgExternoOverride(null);
+    } else if (extraidos.length === 0 && elementos.length === 0) {
+      setSvgExternoOverride(limpio);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [svgInicial]);
 
-  const seleccionado = useMemo(
-    () => elementos.find((e) => e.id === seleccionadoId) || null,
-    [elementos, seleccionadoId]
+  const seleccionadosSet = useMemo(() => new Set(seleccionadosIds), [seleccionadosIds]);
+
+  const seleccionado = useMemo(() => {
+    if (seleccionadosIds.length === 0) return null;
+    const ultimoId = seleccionadosIds[seleccionadosIds.length - 1];
+    return elementos.find((e) => e.id === ultimoId) || null;
+  }, [elementos, seleccionadosIds]);
+
+  const elementosSeleccionados = useMemo(
+    () => elementos.filter((e) => seleccionadosSet.has(e.id)),
+    [elementos, seleccionadosSet]
   );
+
+  const boundsGrupo = useMemo(() => {
+    if (elementosSeleccionados.length < 2) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const el of elementosSeleccionados) {
+      const b = obtenerCajaMundoElemento(el);
+      minX = Math.min(minX, b.minX);
+      minY = Math.min(minY, b.minY);
+      maxX = Math.max(maxX, b.maxX);
+      maxY = Math.max(maxY, b.maxY);
+    }
+    if (!Number.isFinite(minX)) return null;
+    return {
+      minX,
+      minY,
+      maxX,
+      maxY,
+      cx: (minX + maxX) / 2,
+      cy: (minY + maxY) / 2,
+      ancho: Math.max(20, maxX - minX),
+      alto: Math.max(20, maxY - minY),
+    };
+  }, [elementosSeleccionados]);
 
   const sincronizarElementos = (next: ElementoGeo[]) => {
     setElementos(next);
@@ -477,37 +908,119 @@ export default function EditorFigurasGeometria({
     return val;
   };
 
+  const activarModoLibre = () => {
+    setSvgExternoOverride(null);
+    setDibujandoLibre((prev) => {
+      const next = !prev;
+      setPuntosLibresActuales([]);
+      setCursorLibre(null);
+      return next;
+    });
+  };
+
+  const finalizarFiguraLibre = (cerrar: boolean) => {
+    if (puntosLibresActuales.length < 2) {
+      setDibujandoLibre(false);
+      setPuntosLibresActuales([]);
+      setCursorLibre(null);
+      return;
+    }
+    const debeCerrar = cerrar && puntosLibresActuales.length >= 3;
+    const nuevo = construirElementoDesdePuntosAbsolutos(
+      puntosLibresActuales,
+      debeCerrar,
+      colorTrazoLibre,
+      colorRellenoLibre,
+      estiloLineaLibre,
+      elementos.length
+    );
+    const next = [...elementos, nuevo];
+    setDibujandoLibre(false);
+    setPuntosLibresActuales([]);
+    setCursorLibre(null);
+    setSeleccionadosIds([nuevo.id]);
+    sincronizarElementos(next);
+  };
+
   const agregarElemento = (tipo: TipoElementoGeo) => {
+    setDibujandoLibre(false);
+    setPuntosLibresActuales([]);
     const nuevo = crearElementoPorDefecto(tipo, elementos.length);
     const next = [...elementos, nuevo];
-    setSeleccionadoId(nuevo.id);
+    setSeleccionadosIds([nuevo.id]);
     sincronizarElementos(next);
   };
 
   const actualizarSeleccionado = (patch: Partial<ElementoGeo>) => {
-    if (!seleccionadoId) return;
+    if (!seleccionado) return;
     const next = elementos.map((el) =>
-      el.id === seleccionadoId ? { ...el, ...patch } : el
+      el.id === seleccionado.id ? { ...el, ...patch } : el
     );
     sincronizarElementos(next);
   };
 
-  const duplicarSeleccionado = () => {
-    if (!seleccionado) return;
-    const clon: ElementoGeo = {
-      ...seleccionado,
+  const cambiarDimensionesTabla = (nuevasFilas: number, nuevasCols: number) => {
+    if (!seleccionado || seleccionado.tipo !== 'tabla') return;
+    const f = Math.max(1, Math.min(8, nuevasFilas));
+    const c = Math.max(1, Math.min(6, nuevasCols));
+    const celdasActualizadas = crearMatrizCeldas(f, c, seleccionado.celdas);
+    actualizarSeleccionado({
+      celdas: celdasActualizadas,
+      alto: Math.max(36, f * 26),
+      ancho: Math.max(54, c * 56),
+    });
+  };
+
+  const actualizarCeldaTabla = (filaIdx: number, colIdx: number, valor: string) => {
+    if (!seleccionado || seleccionado.tipo !== 'tabla') return;
+    const baseCeldas =
+      Array.isArray(seleccionado.celdas) && seleccionado.celdas.length > 0
+        ? seleccionado.celdas
+        : crearMatrizCeldas(2, 2);
+    const nextCeldas = baseCeldas.map((fila, r) =>
+      r === filaIdx
+        ? fila.map((cel, c) => (c === colIdx ? valor : cel))
+        : [...fila]
+    );
+    actualizarSeleccionado({ celdas: nextCeldas });
+  };
+
+  const duplicarSeleccion = () => {
+    if (elementosSeleccionados.length === 0) return;
+    const nuevos: ElementoGeo[] = elementosSeleccionados.map((el, idx) => ({
+      ...el,
       id: generarIdElementoGeo(),
-      x: Math.min(400, seleccionado.x + 18),
-      y: Math.min(240, seleccionado.y + 18),
-    };
-    const next = [...elementos, clon];
-    setSeleccionadoId(clon.id);
+      x: Number(Math.min(404, el.x + 18 + idx * 4).toFixed(1)),
+      y: Number(Math.min(244, el.y + 18 + idx * 4).toFixed(1)),
+      celdas: el.celdas ? el.celdas.map((r) => [...r]) : undefined,
+      puntos: el.puntos ? el.puntos.map((p) => ({ ...p })) : undefined,
+    }));
+    const next = [...elementos, ...nuevos];
+    setSeleccionadosIds(nuevos.map((n) => n.id));
+    sincronizarElementos(next);
+  };
+
+  const escalarSeleccionGrupo = (factor: number) => {
+    if (!boundsGrupo || elementosSeleccionados.length < 2) return;
+    const { cx, cy } = boundsGrupo;
+    const next = elementos.map((el) => {
+      if (!seleccionadosSet.has(el.id)) return el;
+      const nx = cx + (el.x - cx) * factor;
+      const ny = cy + (el.y - cy) * factor;
+      const nuevaEsc = Math.max(0.25, Math.min(3.5, (el.escala || 1) * factor));
+      return {
+        ...el,
+        x: Number(Math.max(12, Math.min(408, nx)).toFixed(1)),
+        y: Number(Math.max(12, Math.min(248, ny)).toFixed(1)),
+        escala: Number(nuevaEsc.toFixed(2)),
+      };
+    });
     sincronizarElementos(next);
   };
 
   const moverCapaSeleccionado = (direccion: 'arriba' | 'abajo') => {
-    if (!seleccionadoId) return;
-    const idx = elementos.findIndex((e) => e.id === seleccionadoId);
+    if (!seleccionado) return;
+    const idx = elementos.findIndex((e) => e.id === seleccionado.id);
     if (idx === -1) return;
     const targetIdx = direccion === 'arriba' ? idx + 1 : idx - 1;
     if (targetIdx < 0 || targetIdx >= elementos.length) return;
@@ -517,22 +1030,36 @@ export default function EditorFigurasGeometria({
     sincronizarElementos(next);
   };
 
-  const eliminarSeleccionado = () => {
-    if (!seleccionadoId) return;
-    const next = elementos.filter((el) => el.id !== seleccionadoId);
-    setSeleccionadoId(next[next.length - 1]?.id || null);
+  const eliminarSeleccion = () => {
+    if (seleccionadosIds.length === 0) return;
+    const next = elementos.filter((el) => !seleccionadosSet.has(el.id));
+    setSeleccionadosIds(next.length > 0 ? [next[next.length - 1].id] : []);
     sincronizarElementos(next);
   };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!seleccionadoId || svgExternoOverride) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+      if (dibujandoLibre) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setDibujandoLibre(false);
+          setPuntosLibresActuales([]);
+          setCursorLibre(null);
+        } else if (e.key === 'Enter' && puntosLibresActuales.length >= 2) {
+          e.preventDefault();
+          finalizarFiguraLibre(true);
+        }
+        return;
+      }
+
+      if (seleccionadosIds.length === 0 || svgExternoOverride) return;
+
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        eliminarSeleccionado();
+        eliminarSeleccion();
       } else if (
         e.key === 'ArrowLeft' ||
         e.key === 'ArrowRight' ||
@@ -544,7 +1071,7 @@ export default function EditorFigurasGeometria({
         const dx = e.key === 'ArrowLeft' ? -paso : e.key === 'ArrowRight' ? paso : 0;
         const dy = e.key === 'ArrowUp' ? -paso : e.key === 'ArrowDown' ? paso : 0;
         const next = elementos.map((el) =>
-          el.id === seleccionadoId
+          seleccionadosSet.has(el.id)
             ? {
                 ...el,
                 x: Number(Math.max(12, Math.min(408, el.x + dx)).toFixed(1)),
@@ -558,11 +1085,14 @@ export default function EditorFigurasGeometria({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seleccionadoId, svgExternoOverride, elementos]);
+  }, [seleccionadosIds, seleccionadosSet, svgExternoOverride, elementos, dibujandoLibre, puntosLibresActuales]);
 
   const limpiarLienzo = () => {
     setElementos([]);
-    setSeleccionadoId(null);
+    setSeleccionadosIds([]);
+    setDibujandoLibre(false);
+    setPuntosLibresActuales([]);
+    setCursorLibre(null);
     setSvgExternoOverride(null);
     setImagenUrl(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -586,7 +1116,7 @@ export default function EditorFigurasGeometria({
     if (!imagenUrl) return;
     const svgImg = construirSvgConImagenDirecta(imagenUrl);
     setSvgExternoOverride(svgImg);
-    setSeleccionadoId(null);
+    setSeleccionadosIds([]);
     onChangeSvg(svgImg);
   };
 
@@ -603,36 +1133,164 @@ export default function EditorFigurasGeometria({
   const iniciarInteraccionElemento = (
     e: React.PointerEvent,
     el: ElementoGeo,
-    modo: Exclude<ModoArrastre, null>
+    modo: Exclude<ModoArrastre, 'seleccion_caja' | 'escalar_grupo' | null>
   ) => {
+    if (dibujandoLibre) return;
     e.stopPropagation();
     setSvgExternoOverride(null);
-    setSeleccionadoId(el.id);
     seMovioDuranteDragRef.current = false;
     const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
+
+    let idsActivos = seleccionadosIds;
+    if (e.shiftKey && modo === 'mover') {
+      if (seleccionadosSet.has(el.id)) {
+        idsActivos = seleccionadosIds.filter((id) => id !== el.id);
+        setSeleccionadosIds(idsActivos);
+        return;
+      } else {
+        idsActivos = [...seleccionadosIds, el.id];
+        setSeleccionadosIds(idsActivos);
+      }
+    } else if (!seleccionadosSet.has(el.id)) {
+      idsActivos = [el.id];
+      setSeleccionadosIds(idsActivos);
+    }
 
     setArrastrandoId(el.id);
     setModoArrastre(modo);
 
     if (modo === 'mover') {
       setOffsetDrag({ dx: pt.x - el.x, dy: pt.y - el.y });
+      setInicioGrupoDrag({
+        origenX: pt.x,
+        origenY: pt.y,
+        centroX: el.x,
+        centroY: el.y,
+        distInicial: 50,
+        instantanea: elementos.map((item) => ({ ...item })),
+      });
     } else if (modo === 'redimensionar') {
       const dist = Math.max(10, Math.hypot(pt.x - el.x, pt.y - el.y));
-      setInicioResize({
+      setInicioGrupoDrag({
+        origenX: pt.x,
+        origenY: pt.y,
+        centroX: el.x,
+        centroY: el.y,
         distInicial: dist,
-        escalaInicial: el.escala || 1,
+        instantanea: elementos.map((item) => ({ ...item })),
       });
     }
 
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
   };
 
-  const handlePointerMoveCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!arrastrandoId || !modoArrastre) return;
-    seMovioDuranteDragRef.current = true;
+  const iniciarEscalarGrupo = (e: React.PointerEvent) => {
+    if (!boundsGrupo || elementosSeleccionados.length < 2) return;
+    e.stopPropagation();
+    seMovioDuranteDragRef.current = false;
+    const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
+    const dist = Math.max(12, Math.hypot(pt.x - boundsGrupo.cx, pt.y - boundsGrupo.cy));
+    setArrastrandoId('__grupo__');
+    setModoArrastre('escalar_grupo');
+    setInicioGrupoDrag({
+      origenX: pt.x,
+      origenY: pt.y,
+      centroX: boundsGrupo.cx,
+      centroY: boundsGrupo.cy,
+      distInicial: dist,
+      instantanea: elementos.map((item) => ({ ...item })),
+    });
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerDownFondoLienzo = (e: React.PointerEvent<SVGSVGElement>) => {
     const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
 
-    const next = elementos.map((el) => {
+    if (dibujandoLibre) {
+      e.stopPropagation();
+      if (puntosLibresActuales.length >= 3) {
+        const primero = puntosLibresActuales[0];
+        const distAlPrimero = Math.hypot(pt.x - primero.x, pt.y - primero.y);
+        if (distAlPrimero <= 14) {
+          finalizarFiguraLibre(true);
+          return;
+        }
+      }
+      setPuntosLibresActuales((prev) => [
+        ...prev,
+        { x: Number(pt.x.toFixed(1)), y: Number(pt.y.toFixed(1)) },
+      ]);
+      return;
+    }
+
+    if (svgExternoOverride) return;
+    seMovioDuranteDragRef.current = false;
+    setArrastrandoId('__caja__');
+    setModoArrastre('seleccion_caja');
+    setCajaSeleccion({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+  };
+
+  const handlePointerMoveCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
+
+    if (dibujandoLibre) {
+      setCursorLibre({ x: Number(pt.x.toFixed(1)), y: Number(pt.y.toFixed(1)) });
+      return;
+    }
+
+    if (!arrastrandoId || !modoArrastre) return;
+    seMovioDuranteDragRef.current = true;
+
+    if (modoArrastre === 'seleccion_caja' && cajaSeleccion) {
+      setCajaSeleccion((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+      return;
+    }
+
+    if (modoArrastre === 'escalar_grupo' && inicioGrupoDrag) {
+      const distActual = Math.max(
+        12,
+        Math.hypot(pt.x - inicioGrupoDrag.centroX, pt.y - inicioGrupoDrag.centroY)
+      );
+      const factor = Math.max(
+        0.25,
+        Math.min(3.5, distActual / Math.max(12, inicioGrupoDrag.distInicial))
+      );
+      const { centroX: cx, centroY: cy, instantanea } = inicioGrupoDrag;
+      const next = instantanea.map((el) => {
+        if (!seleccionadosSet.has(el.id)) return el;
+        const nx = cx + (el.x - cx) * factor;
+        const ny = cy + (el.y - cy) * factor;
+        const nuevaEsc = Math.max(0.25, Math.min(3.5, (el.escala || 1) * factor));
+        return {
+          ...el,
+          x: Number(Math.max(12, Math.min(408, nx)).toFixed(1)),
+          y: Number(Math.max(12, Math.min(248, ny)).toFixed(1)),
+          escala: Number(nuevaEsc.toFixed(2)),
+        };
+      });
+      sincronizarElementos(next);
+      return;
+    }
+
+    const moverEnGrupo =
+      modoArrastre === 'mover' && seleccionadosIds.length > 1 && inicioGrupoDrag;
+
+    const deltaX = inicioGrupoDrag ? pt.x - inicioGrupoDrag.origenX : 0;
+    const deltaY = inicioGrupoDrag ? pt.y - inicioGrupoDrag.origenY : 0;
+
+    const baseList = moverEnGrupo ? inicioGrupoDrag.instantanea : elementos;
+
+    const next = baseList.map((el) => {
+      if (moverEnGrupo) {
+        if (!seleccionadosSet.has(el.id)) return el;
+        return {
+          ...el,
+          x: Number(Math.max(12, Math.min(408, el.x + deltaX)).toFixed(1)),
+          y: Number(Math.max(12, Math.min(248, el.y + deltaY)).toFixed(1)),
+        };
+      }
+
       if (el.id !== arrastrandoId) return el;
 
       if (modoArrastre === 'mover') {
@@ -658,9 +1316,14 @@ export default function EditorFigurasGeometria({
       }
 
       if (modoArrastre === 'redimensionar') {
-        const distActual = Math.max(10, Math.hypot(pt.x - el.x, pt.y - el.y));
-        const factor = distActual / Math.max(10, inicioResize.distInicial);
-        const nuevaEscala = Math.max(0.3, Math.min(3.5, inicioResize.escalaInicial * factor));
+        const distActual = Math.max(
+          10,
+          Math.hypot(pt.x - el.x, pt.y - el.y)
+        );
+        const distIni = inicioGrupoDrag?.distInicial || 50;
+        const escIni = el.escala || 1;
+        const factor = distActual / Math.max(10, distIni);
+        const nuevaEscala = Math.max(0.3, Math.min(3.5, escIni * factor));
         return {
           ...el,
           escala: Number(nuevaEscala.toFixed(2)),
@@ -675,19 +1338,32 @@ export default function EditorFigurasGeometria({
 
   const handlePointerUpCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
     e.stopPropagation();
-    if (arrastrandoId) {
-      setSeleccionadoId(arrastrandoId);
+
+    if (modoArrastre === 'seleccion_caja' && cajaSeleccion) {
+      const minX = Math.min(cajaSeleccion.x1, cajaSeleccion.x2);
+      const maxX = Math.max(cajaSeleccion.x1, cajaSeleccion.x2);
+      const minY = Math.min(cajaSeleccion.y1, cajaSeleccion.y2);
+      const maxY = Math.max(cajaSeleccion.y1, cajaSeleccion.y2);
+      const anchoCaja = maxX - minX;
+      const altoCaja = maxY - minY;
+
+      if (anchoCaja > 6 || altoCaja > 6) {
+        const matched = elementos
+          .filter((el) => {
+            const b = obtenerCajaMundoElemento(el);
+            return b.maxX >= minX && b.minX <= maxX && b.maxY >= minY && b.minY <= maxY;
+          })
+          .map((el) => el.id);
+        setSeleccionadosIds(e.shiftKey ? Array.from(new Set([...seleccionadosIds, ...matched])) : matched);
+      } else if (!e.shiftKey) {
+        setSeleccionadosIds([]);
+      }
+      setCajaSeleccion(null);
     }
+
     setArrastrandoId(null);
     setModoArrastre(null);
-  };
-
-  const handleClickLienzoFondo = () => {
-    if (seMovioDuranteDragRef.current) {
-      seMovioDuranteDragRef.current = false;
-      return;
-    }
-    setSeleccionadoId(null);
+    setInicioGrupoDrag(null);
   };
 
   const handleArchivoImagen = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -717,6 +1393,25 @@ export default function EditorFigurasGeometria({
   const svgFinal =
     svgExternoOverride ?? (elementos.length > 0 ? construirSvgDesdeElementos(elementos) : '');
 
+  const cercaDelPrimerPunto =
+    dibujandoLibre &&
+    puntosLibresActuales.length >= 3 &&
+    cursorLibre !== null &&
+    Math.hypot(
+      cursorLibre.x - puntosLibresActuales[0].x,
+      cursorLibre.y - puntosLibresActuales[0].y
+    ) <= 14;
+
+  const celdasSeleccionadas =
+    seleccionado?.tipo === 'tabla'
+      ? Array.isArray(seleccionado.celdas) && seleccionado.celdas.length > 0
+        ? seleccionado.celdas
+        : crearMatrizCeldas(2, 2)
+      : [];
+  const filasTablaSel = celdasSeleccionadas.length;
+  const colsTablaSel =
+    filasTablaSel > 0 ? Math.max(1, ...celdasSeleccionadas.map((r) => r.length)) : 2;
+
   return (
     <div className="p-3.5 sm:p-4 rounded-2xl bg-[#140c28] border border-purple-700/80 space-y-4 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -724,41 +1419,48 @@ export default function EditorFigurasGeometria({
           🎨 MÓDULO EDITOR DE FORMAS Y FIGURAS GEOMÉTRICAS
         </span>
         <div className="flex flex-wrap items-center gap-2">
-          {seleccionado && !svgExternoOverride && (
+          {elementosSeleccionados.length > 0 && !svgExternoOverride && !dibujandoLibre && (
             <>
+              <span className="px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/40 text-[10px] font-bold">
+                {elementosSeleccionados.length} sel.
+              </span>
               <button
                 type="button"
-                onClick={duplicarSeleccionado}
+                onClick={duplicarSeleccion}
                 className="px-2.5 py-1 rounded bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-500/40 text-[11px] font-bold"
               >
-                ⧉ Duplicar
+                ⧉ Duplicar{elementosSeleccionados.length > 1 ? ` (${elementosSeleccionados.length})` : ''}
               </button>
+              {elementosSeleccionados.length === 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => moverCapaSeleccionado('abajo')}
+                    className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold"
+                    title="Enviar atrás"
+                  >
+                    ↓
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => moverCapaSeleccionado('arriba')}
+                    className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold"
+                    title="Traer al frente"
+                  >
+                    ↑
+                  </button>
+                </>
+              )}
               <button
                 type="button"
-                onClick={() => moverCapaSeleccionado('abajo')}
-                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold"
-                title="Enviar atrás"
-              >
-                ↓
-              </button>
-              <button
-                type="button"
-                onClick={() => moverCapaSeleccionado('arriba')}
-                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold"
-                title="Traer al frente"
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                onClick={eliminarSeleccionado}
+                onClick={eliminarSeleccion}
                 className="px-2.5 py-1 rounded bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-[11px] font-bold"
               >
-                🗑 Borrar seleccionado
+                🗑 Borrar{elementosSeleccionados.length > 1 ? ` (${elementosSeleccionados.length})` : ''}
               </button>
             </>
           )}
-          {(elementos.length > 0 || svgExternoOverride || imagenUrl) && (
+          {(elementos.length > 0 || svgExternoOverride || imagenUrl || dibujandoLibre) && (
             <button
               type="button"
               onClick={limpiarLienzo}
@@ -770,7 +1472,7 @@ export default function EditorFigurasGeometria({
         </div>
       </div>
 
-      {/* Botonera de formas, ángulos, vértices y etiquetas */}
+      {/* Botonera de formas, flechas, tablitas, figura libre, ángulos, vértices y etiquetas */}
       <div className="flex flex-wrap gap-1.5">
         {(
           [
@@ -782,9 +1484,11 @@ export default function EditorFigurasGeometria({
             ['circulo', '○ Círculo'],
             ['semicirculo', '◠ Semicírculo'],
             ['recta', '— Recta'],
+            ['flecha', '→ Flecha'],
             ['angulo', '∠ Ángulo'],
             ['vertice', 'A Vértice'],
             ['etiqueta', 'T Etiqueta'],
+            ['tabla', '⊞ Tabla'],
           ] as [TipoElementoGeo, string][]
         ).map(([tipo, label]) => (
           <button
@@ -796,7 +1500,53 @@ export default function EditorFigurasGeometria({
             + {label}
           </button>
         ))}
+        <button
+          type="button"
+          onClick={activarModoLibre}
+          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+            dibujandoLibre
+              ? 'bg-amber-400 text-slate-950 border-amber-300'
+              : 'bg-slate-950 hover:bg-purple-900 text-orange-300 border-orange-500/50 hover:border-orange-400'
+          }`}
+        >
+          {dibujandoLibre ? '✎ Dibujando puntos (clic en 1.º para cerrar)' : '+ ✎ Figura libre'}
+        </button>
       </div>
+
+      {/* Barra de controles cuando está activo el modo Figura libre */}
+      {dibujandoLibre && !svgExternoOverride && (
+        <div className="p-2.5 rounded-xl bg-orange-950/35 border border-orange-400/50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="text-orange-200">
+            <strong>Figura libre:</strong> hacé clic para marcar puntos ({puntosLibresActuales.length}{' '}
+            {puntosLibresActuales.length === 1 ? 'punto' : 'puntos'}).
+            {puntosLibresActuales.length >= 3
+              ? ' Tocá el punto verde/ámbar inicial para cerrar.'
+              : ' Marcá al menos 3 puntos para cerrar.'}
+          </div>
+          <div className="flex items-center gap-1.5">
+            {puntosLibresActuales.length >= 3 && (
+              <button
+                type="button"
+                onClick={() => finalizarFiguraLibre(true)}
+                className="px-2.5 py-1 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold"
+              >
+                ✓ Cerrar figura
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setDibujandoLibre(false);
+                setPuntosLibresActuales([]);
+                setCursorLibre(null);
+              }}
+              className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 font-bold"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Lienzo interactivo */}
       <div className="rounded-xl overflow-hidden border-2 border-purple-800 bg-[#0d071c]">
@@ -826,10 +1576,12 @@ export default function EditorFigurasGeometria({
           <svg
             ref={svgRef}
             viewBox="0 0 420 260"
+            onPointerDown={handlePointerDownFondoLienzo}
             onPointerMove={handlePointerMoveCanvas}
             onPointerUp={handlePointerUpCanvas}
-            onClick={handleClickLienzoFondo}
-            className="w-full h-auto max-h-[270px] select-none touch-none"
+            className={`w-full h-auto max-h-[270px] select-none touch-none ${
+              dibujandoLibre ? 'cursor-crosshair' : 'cursor-default'
+            }`}
           >
             <rect width="420" height="260" rx="12" fill="#0d071c" />
             <g stroke="rgba(148,163,184,0.12)" strokeWidth="1">
@@ -854,7 +1606,7 @@ export default function EditorFigurasGeometria({
               />
             )}
 
-            {elementos.length === 0 && !imagenUrl && (
+            {elementos.length === 0 && !imagenUrl && !dibujandoLibre && (
               <text
                 x="210"
                 y="134"
@@ -862,12 +1614,13 @@ export default function EditorFigurasGeometria({
                 fill="#64748B"
                 fontSize="12"
               >
-                Lienzo vacío — agregá formas arriba o subí una imagen como base
+                Lienzo vacío — agregá formas, flechas, tablas, dibujá libre o arrastrá para seleccionar
               </text>
             )}
 
             {elementos.map((el) => {
-              const esSeleccionado = el.id === seleccionadoId;
+              const esSeleccionado = seleccionadosSet.has(el.id);
+              const mostrarMarcoIndividual = esSeleccionado && elementosSeleccionados.length === 1;
               const { halfW, halfH } = obtenerCajaBase(el);
               const rotHandleY = -halfH - 28;
               const scaleHandleX = halfW + 10;
@@ -879,20 +1632,8 @@ export default function EditorFigurasGeometria({
                     transform={`translate(${el.x.toFixed(1)}, ${el.y.toFixed(1)}) rotate(${el.rotacion}) scale(${el.escala})`}
                     opacity={el.opacidad ?? 1}
                     onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'mover')}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSeleccionadoId(el.id);
-                    }}
-                    className="cursor-move"
+                    className={dibujandoLibre ? 'cursor-crosshair' : 'cursor-move'}
                   >
-                    <rect
-                      x={(-halfW).toFixed(1)}
-                      y={(-halfH).toFixed(1)}
-                      width={(halfW * 2).toFixed(1)}
-                      height={(halfH * 2).toFixed(1)}
-                      fill="rgba(255,255,255,0.001)"
-                      stroke="none"
-                    />
                     <g
                       dangerouslySetInnerHTML={{
                         __html: renderElementoSvgString(
@@ -901,9 +1642,32 @@ export default function EditorFigurasGeometria({
                         ).replace(/^<g[^>]*>|<\/g>$/g, ''),
                       }}
                     />
+                    <rect
+                      x={(-halfW).toFixed(1)}
+                      y={(-halfH).toFixed(1)}
+                      width={(halfW * 2).toFixed(1)}
+                      height={(halfH * 2).toFixed(1)}
+                      fill="rgba(255,255,255,0.001)"
+                      stroke="none"
+                    />
                   </g>
 
-                  {esSeleccionado && (
+                  {esSeleccionado && elementosSeleccionados.length > 1 && (
+                    <rect
+                      x={(el.x - halfW * (el.escala || 1)).toFixed(1)}
+                      y={(el.y - halfH * (el.escala || 1)).toFixed(1)}
+                      width={(halfW * 2 * (el.escala || 1)).toFixed(1)}
+                      height={(halfH * 2 * (el.escala || 1)).toFixed(1)}
+                      fill="none"
+                      stroke="#38BDF8"
+                      strokeWidth="1.2"
+                      strokeDasharray="3 2"
+                      rx="3"
+                      pointerEvents="none"
+                    />
+                  )}
+
+                  {mostrarMarcoIndividual && (
                     <g
                       transform={`translate(${el.x.toFixed(1)}, ${el.y.toFixed(1)}) rotate(${el.rotacion}) scale(${el.escala})`}
                     >
@@ -937,7 +1701,6 @@ export default function EditorFigurasGeometria({
                         fill="transparent"
                         className="cursor-grab active:cursor-grabbing"
                         onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'rotar')}
-                        onClick={(e) => e.stopPropagation()}
                       />
                       <circle
                         cx="0"
@@ -959,7 +1722,6 @@ export default function EditorFigurasGeometria({
                         fill="transparent"
                         className="cursor-nwse-resize"
                         onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'redimensionar')}
-                        onClick={(e) => e.stopPropagation()}
                       />
                       <rect
                         x={(scaleHandleX - 5.5).toFixed(1)}
@@ -979,12 +1741,162 @@ export default function EditorFigurasGeometria({
                 </g>
               );
             })}
+
+            {/* Marco y tirador de escala grupal para selección múltiple */}
+            {boundsGrupo && !dibujandoLibre && (
+              <g>
+                <rect
+                  x={boundsGrupo.minX.toFixed(1)}
+                  y={boundsGrupo.minY.toFixed(1)}
+                  width={boundsGrupo.ancho.toFixed(1)}
+                  height={boundsGrupo.alto.toFixed(1)}
+                  fill="none"
+                  stroke="#FACC15"
+                  strokeWidth="1.6"
+                  strokeDasharray="5 3"
+                  rx="5"
+                  pointerEvents="none"
+                />
+                <rect
+                  x={(boundsGrupo.maxX - 1).toFixed(1)}
+                  y={(boundsGrupo.maxY - 1).toFixed(1)}
+                  width="20"
+                  height="20"
+                  fill="transparent"
+                  className="cursor-nwse-resize"
+                  onPointerDown={iniciarEscalarGrupo}
+                />
+                <rect
+                  x={(boundsGrupo.maxX + 3).toFixed(1)}
+                  y={(boundsGrupo.maxY + 3).toFixed(1)}
+                  width="12"
+                  height="12"
+                  rx="2"
+                  fill="#38BDF8"
+                  stroke="#0d071c"
+                  strokeWidth="1.5"
+                  pointerEvents="none"
+                >
+                  <title>Arrastrá para escalar todo el grupo</title>
+                </rect>
+              </g>
+            )}
+
+            {/* Rectángulo de selección múltiple por arrastre */}
+            {cajaSeleccion && modoArrastre === 'seleccion_caja' && (
+              <rect
+                x={Math.min(cajaSeleccion.x1, cajaSeleccion.x2).toFixed(1)}
+                y={Math.min(cajaSeleccion.y1, cajaSeleccion.y2).toFixed(1)}
+                width={Math.abs(cajaSeleccion.x2 - cajaSeleccion.x1).toFixed(1)}
+                height={Math.abs(cajaSeleccion.y2 - cajaSeleccion.y1).toFixed(1)}
+                fill="rgba(56,189,248,0.14)"
+                stroke="#38BDF8"
+                strokeWidth="1.2"
+                strokeDasharray="4 2"
+                pointerEvents="none"
+              />
+            )}
+
+            {/* Previsualización de figura libre en construcción */}
+            {dibujandoLibre && puntosLibresActuales.length > 0 && (
+              <g pointerEvents="none">
+                <polyline
+                  points={puntosLibresActuales
+                    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                    .join(' ')}
+                  fill="none"
+                  stroke={colorTrazoLibre}
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray={estiloLineaLibre === 'punteada' ? '7 5' : undefined}
+                />
+                {cursorLibre && (
+                  <line
+                    x1={puntosLibresActuales[puntosLibresActuales.length - 1].x.toFixed(1)}
+                    y1={puntosLibresActuales[puntosLibresActuales.length - 1].y.toFixed(1)}
+                    x2={
+                      cercaDelPrimerPunto
+                        ? puntosLibresActuales[0].x.toFixed(1)
+                        : cursorLibre.x.toFixed(1)
+                    }
+                    y2={
+                      cercaDelPrimerPunto
+                        ? puntosLibresActuales[0].y.toFixed(1)
+                        : cursorLibre.y.toFixed(1)
+                    }
+                    stroke={cercaDelPrimerPunto ? '#34D399' : '#FACC15'}
+                    strokeWidth="1.8"
+                    strokeDasharray="4 3"
+                  />
+                )}
+                {puntosLibresActuales.map((p, idx) => {
+                  const esPrimero = idx === 0;
+                  const puedeCerrar = esPrimero && puntosLibresActuales.length >= 3;
+                  return (
+                    <g key={`pt-libre-${idx}`}>
+                      {puedeCerrar && (
+                        <circle
+                          cx={p.x.toFixed(1)}
+                          cy={p.y.toFixed(1)}
+                          r={cercaDelPrimerPunto ? 11 : 8}
+                          fill="rgba(52,211,153,0.22)"
+                          stroke="#34D399"
+                          strokeWidth="1.5"
+                        />
+                      )}
+                      <circle
+                        cx={p.x.toFixed(1)}
+                        cy={p.y.toFixed(1)}
+                        r={esPrimero ? 5.5 : 4}
+                        fill={puedeCerrar ? '#34D399' : esPrimero ? '#FACC15' : '#F8FAFC'}
+                        stroke="#0d071c"
+                        strokeWidth="1.5"
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            )}
           </svg>
         )}
       </div>
 
+      {/* Controles rápidos cuando hay selección múltiple (2 o más objetos) */}
+      {elementosSeleccionados.length > 1 && !svgExternoOverride && !dibujandoLibre && (
+        <div className="p-3 rounded-xl bg-slate-950 border border-cyan-500/50 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="text-cyan-200 font-semibold">
+            Grupo de {elementosSeleccionados.length} objetos seleccionado (arrastrá para mover,
+            esquina celeste para escalar, o Shift+clic para sumar/quitar)
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => escalarSeleccionGrupo(0.85)}
+              className="px-2.5 py-1 rounded bg-[#140c28] hover:bg-purple-950 text-cyan-300 border border-purple-700 font-bold"
+            >
+              − Achicar grupo
+            </button>
+            <button
+              type="button"
+              onClick={() => escalarSeleccionGrupo(1.15)}
+              className="px-2.5 py-1 rounded bg-[#140c28] hover:bg-purple-950 text-cyan-300 border border-purple-700 font-bold"
+            >
+              + Agrandar grupo
+            </button>
+            <button
+              type="button"
+              onClick={duplicarSeleccion}
+              className="px-2.5 py-1 rounded bg-purple-900 hover:bg-purple-800 text-white font-bold"
+            >
+              ⧉ Duplicar grupo
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Propiedades del elemento seleccionado */}
-      {seleccionado && !svgExternoOverride && (
+      {seleccionado && !svgExternoOverride && !dibujandoLibre && (
         <div className="p-3 rounded-xl bg-slate-950 border border-purple-800 space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-arcade text-[8px] text-amber-300">
@@ -992,7 +1904,7 @@ export default function EditorFigurasGeometria({
             </span>
             <button
               type="button"
-              onClick={eliminarSeleccionado}
+              onClick={eliminarSeleccion}
               className="px-2.5 py-1 rounded bg-rose-950 text-rose-300 border border-rose-500/40 text-[11px] font-bold"
             >
               Eliminar figura
@@ -1076,9 +1988,135 @@ export default function EditorFigurasGeometria({
             </div>
           </div>
 
+          {/* Estilo de línea (entera / punteada) y tipo de flecha */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="min-w-0">
+              <label className="block text-[10px] text-slate-400 mb-1">Estilo de línea</label>
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => actualizarSeleccionado({ estiloLinea: 'entera' })}
+                  className={`flex-1 px-2 py-1 rounded text-[11px] font-bold border ${
+                    seleccionado.estiloLinea !== 'punteada'
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400'
+                      : 'bg-[#140c28] text-slate-400 border-purple-900'
+                  }`}
+                >
+                  — Entera
+                </button>
+                <button
+                  type="button"
+                  onClick={() => actualizarSeleccionado({ estiloLinea: 'punteada' })}
+                  className={`flex-1 px-2 py-1 rounded text-[11px] font-bold border ${
+                    seleccionado.estiloLinea === 'punteada'
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400'
+                      : 'bg-[#140c28] text-slate-400 border-purple-900'
+                  }`}
+                >
+                  ··· Punteada
+                </button>
+              </div>
+            </div>
+
+            {seleccionado.tipo === 'flecha' && (
+              <div className="min-w-0">
+                <label className="block text-[10px] text-slate-400 mb-1">Puntas de flecha</label>
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    onClick={() => actualizarSeleccionado({ puntaFlecha: 'fin' })}
+                    className={`flex-1 px-2 py-1 rounded text-[11px] font-bold border ${
+                      seleccionado.puntaFlecha !== 'ambas'
+                        ? 'bg-amber-400/20 text-amber-300 border-amber-400'
+                        : 'bg-[#140c28] text-slate-400 border-purple-900'
+                    }`}
+                  >
+                    → Una punta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => actualizarSeleccionado({ puntaFlecha: 'ambas' })}
+                    className={`flex-1 px-2 py-1 rounded text-[11px] font-bold border ${
+                      seleccionado.puntaFlecha === 'ambas'
+                        ? 'bg-amber-400/20 text-amber-300 border-amber-400'
+                        : 'bg-[#140c28] text-slate-400 border-purple-900'
+                    }`}
+                  >
+                    ↔ Doble
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Editor de celdas cuando el elemento seleccionado es una Tabla */}
+          {seleccionado.tipo === 'tabla' && (
+            <div className="p-2.5 rounded-xl bg-[#140c28] border border-cyan-500/40 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-cyan-300">
+                  ⊞ Contenido de la tabla (números o palabras)
+                </span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <label className="flex items-center gap-1 text-slate-300">
+                    <span>Filas:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={filasTablaSel}
+                      onChange={(e) =>
+                        cambiarDimensionesTabla(Number(e.target.value) || 1, colsTablaSel)
+                      }
+                      className="w-12 px-1.5 py-0.5 rounded bg-slate-950 border border-purple-800 text-white text-center"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1 text-slate-300">
+                    <span>Cols:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={6}
+                      value={colsTablaSel}
+                      onChange={(e) =>
+                        cambiarDimensionesTabla(filasTablaSel, Number(e.target.value) || 1)
+                      }
+                      className="w-12 px-1.5 py-0.5 rounded bg-slate-950 border border-purple-800 text-white text-center"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse">
+                  <tbody>
+                    {celdasSeleccionadas.map((fila, rIdx) => (
+                      <tr key={`fila-edit-${rIdx}`}>
+                        {Array.from({ length: colsTablaSel }, (__, cIdx) => (
+                          <td key={`cel-edit-${rIdx}-${cIdx}`} className="p-1">
+                            <input
+                              type="text"
+                              value={fila[cIdx] ?? ''}
+                              onChange={(e) => actualizarCeldaTabla(rIdx, cIdx, e.target.value)}
+                              placeholder={rIdx === 0 ? `Enc. ${cIdx + 1}` : '...'}
+                              className={`w-full min-w-[54px] px-1.5 py-1 rounded bg-slate-950 border text-white text-xs text-center ${
+                                rIdx === 0
+                                  ? 'border-cyan-500/50 font-bold text-cyan-200'
+                                  : 'border-purple-800'
+                              }`}
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
             <div className="min-w-0">
-              <label className="block text-[10px] text-slate-400 mb-1">Ancho / Radio</label>
+              <label className="block text-[10px] text-slate-400 mb-1">Ancho / Largo</label>
               <input
                 type="number"
                 value={Math.round(seleccionado.ancho)}
@@ -1131,22 +2169,24 @@ export default function EditorFigurasGeometria({
                 />
               </div>
             )}
-            <div className="sm:col-span-2 min-w-0">
-              <label className="block text-[10px] text-slate-400 mb-1">
-                Letra de vértice / Etiqueta / Ángulo
-              </label>
-              <input
-                type="text"
-                value={seleccionado.texto}
-                onChange={(e) => actualizarSeleccionado({ texto: e.target.value })}
-                placeholder="Ej: A, B, C, 60°, 12 cm..."
-                className="w-full min-w-0 px-2.5 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
-              />
-            </div>
+            {seleccionado.tipo !== 'tabla' && (
+              <div className="sm:col-span-2 min-w-0">
+                <label className="block text-[10px] text-slate-400 mb-1">
+                  Letra de vértice / Etiqueta / Ángulo
+                </label>
+                <input
+                  type="text"
+                  value={seleccionado.texto}
+                  onChange={(e) => actualizarSeleccionado({ texto: e.target.value })}
+                  placeholder="Ej: A, B, C, 60°, 12 cm..."
+                  className="w-full min-w-0 px-2.5 py-1 rounded bg-[#140c28] border border-purple-800 text-white"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-purple-900/70">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] text-slate-400">Trazo:</span>
               {PALETA_COLORES.filter((c) => c !== 'transparent').map((color) => (
                 <button
@@ -1162,7 +2202,7 @@ export default function EditorFigurasGeometria({
               ))}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] text-slate-400">Pintar relleno:</span>
               {PALETA_COLORES.map((color) => {
                 const fillVal =
@@ -1187,6 +2227,77 @@ export default function EditorFigurasGeometria({
                 );
               })}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Colores y estilo de línea para figura libre mientras se está trazando */}
+      {dibujandoLibre && !svgExternoOverride && (
+        <div className="p-3 rounded-xl bg-slate-950 border border-purple-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] text-slate-400">Trazo libre:</span>
+            {PALETA_COLORES.filter((c) => c !== 'transparent').map((color) => (
+              <button
+                key={`libre-stroke-${color}`}
+                type="button"
+                onClick={() => setColorTrazoLibre(color)}
+                style={{ backgroundColor: color }}
+                className={`w-5 h-5 rounded-full border ${
+                  colorTrazoLibre === color ? 'border-white scale-110' : 'border-slate-700'
+                }`}
+              />
+            ))}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] text-slate-400">Línea:</span>
+            <button
+              type="button"
+              onClick={() => setEstiloLineaLibre('entera')}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                estiloLineaLibre === 'entera'
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400'
+                  : 'bg-[#140c28] text-slate-400 border-purple-900'
+              }`}
+            >
+              — Entera
+            </button>
+            <button
+              type="button"
+              onClick={() => setEstiloLineaLibre('punteada')}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                estiloLineaLibre === 'punteada'
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400'
+                  : 'bg-[#140c28] text-slate-400 border-purple-900'
+              }`}
+            >
+              ··· Punteada
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] text-slate-400">Relleno al cerrar:</span>
+            {PALETA_COLORES.map((color) => {
+              const fillVal =
+                color === 'transparent'
+                  ? 'transparent'
+                  : color === '#F8FAFC'
+                  ? 'rgba(248,250,252,0.22)'
+                  : `${color}33`;
+              return (
+                <button
+                  key={`libre-fill-${color}`}
+                  type="button"
+                  onClick={() => setColorRellenoLibre(fillVal)}
+                  style={{
+                    backgroundColor: color === 'transparent' ? '#0f172a' : color,
+                  }}
+                  className={`w-5 h-5 rounded border text-[9px] text-white flex items-center justify-center ${
+                    colorRellenoLibre === fillVal ? 'border-white scale-110' : 'border-slate-500'
+                  }`}
+                >
+                  {color === 'transparent' ? '×' : ''}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

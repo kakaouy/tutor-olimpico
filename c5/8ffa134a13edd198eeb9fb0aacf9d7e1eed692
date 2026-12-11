@@ -1,0 +1,26 @@
+web/components/PanelSuperAdmin.tsx
+  h_978362ea3daf54 214-219,505-509,511-523
+web/lib/bancoDocenteStorage.ts
+  h_978362ea3daf54 51-55,67-68,75,190,755,762
+  h_978362ea3daf54 756-761
+web/app/api/docente/route.ts
+  h_978362ea3daf54 42-86,543,547,606,621-624,737,778,780-782,795-801,995-1036
+  h_978362ea3daf54 625,1037-1038
+web/app/api/tutor/route.ts
+  h_978362ea3daf54 32-33,39,60-66,79-87,100,102-104,113,116-120,123-143,145-150,152,154,157,167,173-176,178-179,203-209,212,240-247,263
+  h_978362ea3daf54 44,67-68,88-89,144,151
+web/components/EditorFigurasGeometria.tsx
+  h_978362ea3daf54 59,581-589,853,857-859,861-862,866,868,872-874,919-920,923,1114,1125,1139,1147,1554,1567-1573
+  h_978362ea3daf54 58,60-64,721,863,1003,1108-1113,1115,1349,1384-1386,1461-1462,1489-1490,1574-1575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c58ffa134a13edd198eeb9fb0aacf9d7e1eed692",
+  "prompts": {},
+  "humans": {
+    "h_978362ea3daf54": {
+      "author": "ceciliapaciel <cecilia.paciel@pedidosya.com>"
+    }
+  }
+}

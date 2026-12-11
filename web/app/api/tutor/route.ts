@@ -66,6 +66,24 @@ function limpiarJsonTexto(raw: string): string {
     .trim();
 }
 
+function normalizarCriterios(criterios: unknown): string[] {
+  if (Array.isArray(criterios)) {
+    return criterios.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof criterios === 'string' && criterios.trim()) {
+    try {
+      const parsed = JSON.parse(criterios);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item).trim()).filter(Boolean);
+      }
+    } catch {
+      // Si no es JSON válido, lo tratamos como criterio único en texto plano
+    }
+    return [criterios.trim()];
+  }
+  return [];
+}
+
 export async function POST(req: NextRequest) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -160,6 +178,18 @@ export async function POST(req: NextRequest) {
 
     // 1. Evaluación de justificación / cierre
     if (modo === 'evaluar_justificacion') {
+      const enunciadoTexto = typeof enunciado === 'string' ? enunciado.trim() : '';
+      const intentoTexto = typeof intentoAlumno === 'string' ? intentoAlumno.trim() : '';
+
+      if (!enunciadoTexto || !intentoTexto) {
+        return NextResponse.json(
+          { error: 'Faltan el enunciado o la explicación del estudiante para evaluar.' },
+          { status: 400 }
+        );
+      }
+
+      const criteriosNormalizados = normalizarCriterios(criteriosRubrica);
+
       const systemInstructionEval = [
         'Sos Gauss, un tutor olímpico de matemática cálido, alentador y riguroso para estudiantes de 10 a 12 años en Uruguay.',
         'Evaluá la explicación escrita del estudiante sin darle la respuesta final ni resolver el problema por él.',
@@ -173,10 +203,10 @@ export async function POST(req: NextRequest) {
         `Estación: ${estacionEtiqueta}${misionEtiqueta ? ` | Misión: ${misionEtiqueta}` : ''}`,
         `Tema: ${temaActivo}${subtemaActivo ? ` | Subtema: ${subtemaActivo}` : ''} | Nivel: ${String(nivelOlimpico || 'IC')}`,
         resumenActivo ? `Marco teórico de referencia: ${resumenActivo}` : null,
-        `Consigna: "${String(enunciado || '')}"`,
-        `Criterios clave esperados: ${JSON.stringify(criteriosRubrica ?? [])}`,
+        `Consigna: "${enunciadoTexto}"`,
+        `Criterios clave esperados: ${JSON.stringify(criteriosNormalizados)}`,
         `Respuesta modelo de referencia: "${String(respuestaModelo ?? '')}"`,
-        `Explicación del estudiante: "${String(intentoAlumno ?? '')}"`,
+        `Explicación del estudiante: "${intentoTexto}"`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -206,9 +236,11 @@ export async function POST(req: NextRequest) {
           typeof parsed.puntaje === 'number' && Number.isFinite(parsed.puntaje)
             ? Math.min(3, Math.max(1, Math.round(parsed.puntaje)))
             : 1;
+        const aprobadoNormalizado =
+          typeof parsed.aprobado === 'boolean' ? parsed.aprobado : puntajeNormalizado >= 2;
 
         return NextResponse.json({
-          aprobado: Boolean(parsed.aprobado),
+          aprobado: aprobadoNormalizado,
           puntaje: puntajeNormalizado,
           feedback:
             typeof parsed.feedback === 'string' && parsed.feedback.trim()

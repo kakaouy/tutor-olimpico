@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import EditorFigurasGeometria from './EditorFigurasGeometria';
 import {
   actualizarEstacion,
@@ -10,12 +10,15 @@ import {
   cargarClasesDocente,
   cargarRepositorioGlobal,
   ClaseDocente,
+  CLASES_INICIALES,
   EjercicioRepositorio,
   eliminarEstacion,
   eliminarMisionDeEstacion,
   EstacionModulo,
+  ESTACIONES_INICIALES,
   guardarRepositorioGlobal,
   NivelOlimpiadaEscolar,
+  REPOSITORIO_BASE,
 } from '@/lib/bancoDocenteStorage';
 
 interface PermisosEjercicio {
@@ -97,8 +100,23 @@ const DIRECTORIO_BASE: Record<string, string[]> = {
 
 const NIVELES: NivelOlimpiadaEscolar[] = ['IA', 'IB', 'IC'];
 
+function parsearNumeroSeguro(valor: string): number | null {
+  const limpio = valor.trim();
+  if (!limpio) return null;
+  const num = Number(limpio);
+  return Number.isFinite(num) ? num : null;
+}
+
 function normalizarEjercicios(items: EjercicioRepositorio[]): EjercicioSuperAdmin[] {
-  return items.map((item) => ({ ...(item as EjercicioSuperAdmin) }));
+  return items.map((item) => item as EjercicioSuperAdmin);
+}
+
+function sanearSvgPreview(svg: string): string {
+  return svg
+    .replace(/<(script|foreignObject|iframe|object|embed|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|foreignObject|iframe|object|embed|style)[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '');
 }
 
 export default function PanelSuperAdmin({
@@ -109,13 +127,22 @@ export default function PanelSuperAdmin({
   onChangeEjerciciosExternos,
   clasesExternas,
 }: PanelSuperAdminProps) {
-  const [ejerciciosInternos, setEjerciciosInternos] = useState<EjercicioRepositorio[]>(() =>
-    cargarRepositorioGlobal()
-  );
-  const [clasesInternas] = useState<ClaseDocente[]>(() => cargarClasesDocente());
-  const [estaciones, setEstaciones] = useState<EstacionModulo[]>(() =>
-    cargarCatalogoEstaciones()
-  );
+  const [ejerciciosInternos, setEjerciciosInternos] =
+    useState<EjercicioRepositorio[]>(REPOSITORIO_BASE);
+  const [clasesInternas, setClasesInternas] =
+    useState<ClaseDocente[]>(CLASES_INICIALES);
+  const [estaciones, setEstaciones] =
+    useState<EstacionModulo[]>(ESTACIONES_INICIALES);
+
+  useEffect(() => {
+    setEstaciones(cargarCatalogoEstaciones());
+    if (!clasesExternas) {
+      setClasesInternas(cargarClasesDocente());
+    }
+    if (!ejerciciosExternos) {
+      setEjerciciosInternos(cargarRepositorioGlobal());
+    }
+  }, [clasesExternas, ejerciciosExternos]);
 
   const clases = clasesExternas ?? clasesInternas;
 
@@ -124,25 +151,34 @@ export default function PanelSuperAdmin({
     [ejerciciosExternos, ejerciciosInternos]
   );
 
-  const setEjercicios = (
-    updater:
-      | EjercicioSuperAdmin[]
-      | ((prev: EjercicioSuperAdmin[]) => EjercicioSuperAdmin[])
-  ) => {
-    if (onChangeEjerciciosExternos) {
-      onChangeEjerciciosExternos((prev) => {
-        const prevNorm = normalizarEjercicios(prev);
-        return typeof updater === 'function' ? updater(prevNorm) : updater;
-      });
-    } else {
-      setEjerciciosInternos((prev) => {
-        const prevNorm = normalizarEjercicios(prev);
-        const next = typeof updater === 'function' ? updater(prevNorm) : updater;
-        guardarRepositorioGlobal(next);
-        return next;
-      });
+  const setEjercicios = useCallback(
+    (
+      updater:
+        | EjercicioSuperAdmin[]
+        | ((prev: EjercicioSuperAdmin[]) => EjercicioSuperAdmin[])
+    ) => {
+      if (onChangeEjerciciosExternos) {
+        onChangeEjerciciosExternos((prev) => {
+          const prevNorm = normalizarEjercicios(prev);
+          return typeof updater === 'function' ? updater(prevNorm) : updater;
+        });
+      } else {
+        setEjerciciosInternos((prev) => {
+          const prevNorm = normalizarEjercicios(prev);
+          const next = typeof updater === 'function' ? updater(prevNorm) : updater;
+          guardarRepositorioGlobal(next);
+          return next;
+        });
+      }
+    },
+    [onChangeEjerciciosExternos]
+  );
+
+  useEffect(() => {
+    if (ejerciciosExternos) {
+      guardarRepositorioGlobal(ejerciciosExternos);
     }
-  };
+  }, [ejerciciosExternos]);
 
   const cursosPorEjercicio = useMemo(() => {
     const mapa: Record<
@@ -254,7 +290,7 @@ export default function PanelSuperAdmin({
   const [svgCode, setSvgCode] = useState<string>('');
   const [verCodigoSvg, setVerCodigoSvg] = useState<boolean>(false);
 
-  const cargarDesdeServidor = async () => {
+  const cargarDesdeServidor = useCallback(async () => {
     setSincronizando(true);
     try {
       const res = await fetch('/api/docente', {
@@ -276,6 +312,26 @@ export default function PanelSuperAdmin({
             const respMultiples = Array.isArray(row.respuestas_multiples)
               ? (row.respuestas_multiples as RespuestaItem[])
               : undefined;
+
+            const respuestaDerivada =
+              respMultiples && respMultiples.length > 1
+                ? respMultiples
+                    .map((r) => `${r.valor}${r.unidad ? ` ${r.unidad}` : ''}`)
+                    .join(' | ')
+                : respMultiples && respMultiples.length === 1
+                ? respMultiples[0].valor
+                : row.valor_numerico !== null && row.valor_numerico !== undefined
+                ? String(row.valor_numerico)
+                : String(row.solucion_principal || '');
+
+            const unidadDerivada =
+              respMultiples && respMultiples.length === 1
+                ? respMultiples[0].unidad ||
+                  (typeof row.unidad === 'string' && row.unidad ? row.unidad : undefined)
+                : typeof row.unidad === 'string' && row.unidad
+                ? row.unidad
+                : undefined;
+
             return {
               id: String(row.id || `ej-${Date.now()}`),
               tema: String(row.tema || 'Geometría'),
@@ -287,11 +343,8 @@ export default function PanelSuperAdmin({
               dificultad: String(row.dificultad_declarada || 'Media'),
               titulo: String(row.titulo || ''),
               enunciado: String(row.enunciado || ''),
-              respuesta:
-                row.valor_numerico !== null && row.valor_numerico !== undefined
-                  ? String(row.valor_numerico)
-                  : String(row.solucion_principal || ''),
-              unidad: typeof row.unidad === 'string' && row.unidad ? row.unidad : undefined,
+              respuesta: respuestaDerivada,
+              unidad: unidadDerivada,
               respuestas: respMultiples,
               solucionExplicada: String(row.solucion_principal || ''),
               solucionAlternativa: formasAlt[0]?.razonamiento || undefined,
@@ -320,7 +373,6 @@ export default function PanelSuperAdmin({
           }
         );
         setEjercicios(mapped);
-        guardarRepositorioGlobal(mapped);
         setAviso('Repositorio sincronizado.');
       } else if (!res.ok && data.error) {
         setAviso(String(data.error));
@@ -330,12 +382,11 @@ export default function PanelSuperAdmin({
     } finally {
       setSincronizando(false);
     }
-  };
+  }, [adminId, adminNombre, setEjercicios]);
 
   useEffect(() => {
     void cargarDesdeServidor();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [cargarDesdeServidor]);
 
   // Acciones modulares sobre Estaciones y Misiones
   const handleAgregarEstacionModulo = (e: React.FormEvent) => {
@@ -502,11 +553,7 @@ export default function PanelSuperAdmin({
   };
 
   const eliminarEjercicioRepo = (ej: EjercicioSuperAdmin) => {
-    setEjercicios((prev) => {
-      const next = prev.filter((item) => item.id !== ej.id);
-      guardarRepositorioGlobal(next);
-      return next;
-    });
+    setEjercicios((prev) => prev.filter((item) => item.id !== ej.id));
     setAviso(`Ejercicio "${ej.titulo}" eliminado del repositorio.`);
 
     void fetch('/api/docente', {
@@ -620,9 +667,8 @@ export default function PanelSuperAdmin({
           solucion_principal:
             registro.solucionExplicada ||
             `Respuesta: ${registro.respuesta}${registro.unidad ? ` ${registro.unidad}` : ''}`,
-          valor_numerico: !Number.isNaN(Number(respuesta.trim()))
-            ? Number(respuesta.trim())
-            : null,
+          valor_numerico:
+            listaRespuestas.length === 1 ? parsearNumeroSeguro(respuesta) : null,
           unidad: registro.unidad || '',
           respuestas_multiples: listaRespuestas,
           formas_alternativas_texto: registro.solucionAlternativa || undefined,
@@ -651,13 +697,11 @@ export default function PanelSuperAdmin({
         err instanceof Error ? err.message : 'Error de red al guardar en el servidor';
     }
 
-    setEjercicios((prev) => {
-      const siguiente = esEdicion
+    setEjercicios((prev) =>
+      esEdicion
         ? prev.map((item) => (item.id === ejercicioEditandoId ? registro : item))
-        : [registro, ...prev];
-      guardarRepositorioGlobal(siguiente);
-      return siguiente;
-    });
+        : [registro, ...prev]
+    );
 
     if (guardadoEnServidor) {
       setAviso(
@@ -692,11 +736,7 @@ export default function PanelSuperAdmin({
         ? { ...actual, tema: valor, subtema: undefined }
         : { ...actual, [campo]: valor || undefined };
 
-    setEjercicios((prev) => {
-      const next = prev.map((ej) => (ej.id === id ? siguiente : ej));
-      guardarRepositorioGlobal(next);
-      return next;
-    });
+    setEjercicios((prev) => prev.map((ej) => (ej.id === id ? siguiente : ej)));
     setAviso(`Etiqueta actualizada en "${siguiente.titulo}".`);
 
     void fetch('/api/docente', {
@@ -719,9 +759,10 @@ export default function PanelSuperAdmin({
         titulo: siguiente.titulo,
         enunciado: siguiente.enunciado,
         solucion_principal: siguiente.solucionExplicada || '',
-        valor_numerico: !Number.isNaN(Number(siguiente.respuesta))
-          ? Number(siguiente.respuesta)
-          : null,
+        valor_numerico:
+          !siguiente.respuestas || siguiente.respuestas.length <= 1
+            ? parsearNumeroSeguro(siguiente.respuesta)
+            : null,
         unidad: siguiente.unidad || '',
         respuestas_multiples: siguiente.respuestas || undefined,
         formas_alternativas_texto: siguiente.solucionAlternativa || undefined,
@@ -1057,7 +1098,6 @@ export default function PanelSuperAdmin({
                     />
                   </div>
 
-                  {/* Respuesta 1 + respuestas adicionales para preguntas múltiples */}
                   <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-3">
                       <div>
@@ -1224,7 +1264,6 @@ export default function PanelSuperAdmin({
             </form>
           ) : vistaActiva === 'estaciones' ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start text-xs">
-              {/* Columna izquierda: agregar o administrar estaciones */}
               <div className="lg:col-span-5 space-y-4">
                 <form
                   onSubmit={handleAgregarEstacionModulo}
@@ -1328,7 +1367,6 @@ export default function PanelSuperAdmin({
                 </div>
               </div>
 
-              {/* Columna derecha: misiones de la estación seleccionada */}
               <div className="lg:col-span-7 space-y-4">
                 {estacionSeleccionada ? (
                   <>
@@ -1576,7 +1614,9 @@ export default function PanelSuperAdmin({
                               {ej.svgCode && (
                                 <div
                                   className="w-20 h-16 rounded border border-neutral-800 bg-neutral-900 p-1 flex items-center justify-center overflow-hidden flex-shrink-0 [&_svg]:w-full [&_svg]:h-full [&_svg]:object-contain"
-                                  dangerouslySetInnerHTML={{ __html: ej.svgCode }}
+                                  dangerouslySetInnerHTML={{
+                                    __html: sanearSvgPreview(ej.svgCode),
+                                  }}
                                 />
                               )}
                               <div className="space-y-1">

@@ -84,6 +84,10 @@ function prepararSolucionesPosiblesConRespuestas(
   return sinBloquePrevio;
 }
 
+function esIdFiltroSeguro(val: unknown): val is string {
+  return typeof val === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(val.trim());
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabaseAdmin = getSupabaseAdmin();
@@ -175,7 +179,8 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const tieneHashScrypt = typeof doc.password_hash === 'string' && doc.password_hash.includes(':');
+      const tieneHashScrypt =
+        typeof doc.password_hash === 'string' && doc.password_hash.includes(':');
       const passwordValido = tieneHashScrypt
         ? verifyPassword(password, doc.password_hash)
         : !doc.password_hash || doc.password_hash === password;
@@ -215,7 +220,9 @@ export async function POST(req: NextRequest) {
         .order('created_at', { ascending: false });
 
       const listaClases = clases || [];
-      const claseIds = listaClases.map((c) => c.id);
+      const claseIdsSeguros = listaClases
+        .map((c) => String(c.id))
+        .filter((id) => esIdFiltroSeguro(id));
 
       let queryNinos = supabaseAdmin
         .from('perfiles_exploradores')
@@ -223,9 +230,9 @@ export async function POST(req: NextRequest) {
           'id, username, apodo_juego, nombre_nino, edad, grado_escolar, nivel_olimpiada, escuela_colegio, departamento_ciudad, docente_id, clase_id, ultima_conexion'
         );
 
-      if (claseIds.length > 0) {
+      if (esIdFiltroSeguro(docenteId) && claseIdsSeguros.length > 0) {
         queryNinos = queryNinos.or(
-          `docente_id.eq.${docenteId},clase_id.in.(${claseIds.join(',')})`
+          `docente_id.eq.${docenteId},clase_id.in.(${claseIdsSeguros.join(',')})`
         );
       } else {
         queryNinos = queryNinos.eq('docente_id', docenteId);
@@ -470,7 +477,9 @@ export async function POST(req: NextRequest) {
       const docenteActual = docenteSolicitanteId
         ? await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId)
         : null;
-      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
+      const esSuperAdmin = docenteActual
+        ? docenteActual.rol === 'super_admin'
+        : !docenteSolicitanteId && body.rol === 'super_admin';
 
       const { data: repo, error: errRepo } = await supabaseAdmin
         .from('repositorio_ejercicios')
@@ -589,7 +598,9 @@ export async function POST(req: NextRequest) {
       const docenteActual = docenteId
         ? await obtenerDocenteConRol(supabaseAdmin, docenteId)
         : null;
-      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
+      const esSuperAdmin = docenteActual
+        ? docenteActual.rol === 'super_admin'
+        : !docenteId && body.rol === 'super_admin';
 
       const tipoOrigen: 'base_oficial' | 'comunidad' =
         esSuperAdmin && body.tipo_origen === 'base_oficial' ? 'base_oficial' : 'comunidad';
@@ -671,7 +682,9 @@ export async function POST(req: NextRequest) {
               : null,
           solucion_principal: solucionPrincipal,
           valor_numerico:
-            body.valor_numerico !== undefined && body.valor_numerico !== '' && body.valor_numerico !== null
+            body.valor_numerico !== undefined &&
+            body.valor_numerico !== '' &&
+            body.valor_numerico !== null
               ? Number(body.valor_numerico)
               : null,
           unidad: typeof body.unidad === 'string' ? body.unidad.trim() : '',
@@ -734,7 +747,7 @@ export async function POST(req: NextRequest) {
       }
 
       const docenteActual = await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId);
-      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
+      const esSuperAdmin = docenteActual?.rol === 'super_admin';
 
       const { data: actual, error: errFetch } = await supabaseAdmin
         .from('repositorio_ejercicios')
@@ -820,7 +833,8 @@ export async function POST(req: NextRequest) {
         subtema:
           body.subtema !== undefined ? String(body.subtema || '').trim() || null : actual.subtema,
         titulo: body.titulo !== undefined ? String(body.titulo).trim() : actual.titulo,
-        enunciado: body.enunciado !== undefined ? String(body.enunciado).trim() : actual.enunciado,
+        enunciado:
+          body.enunciado !== undefined ? String(body.enunciado).trim() : actual.enunciado,
         recurso_tipo:
           body.recurso_tipo !== undefined ? String(body.recurso_tipo) : actual.recurso_tipo,
         recurso_referencia:
@@ -1004,7 +1018,9 @@ export async function POST(req: NextRequest) {
       const docenteActual = docenteSolicitanteId
         ? await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId)
         : null;
-      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
+      const esSuperAdmin = docenteActual
+        ? docenteActual.rol === 'super_admin'
+        : !docenteSolicitanteId && body.rol === 'super_admin';
 
       const { data: actual } = await supabaseAdmin
         .from('repositorio_ejercicios')

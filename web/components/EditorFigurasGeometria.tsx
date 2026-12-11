@@ -515,28 +515,364 @@ function construirElementoDesdePuntosAbsolutos(
   };
 }
 
+function decodificarAtributoXml(str: string): string {
+  return str
+    .replace(/&quot;/g, '"')
+    .replace(/&#34;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function sanearFragmentoSvg(fragmento: string): string {
+  if (!fragmento) return '';
+  let limpio = fragmento
+    .replace(/<(script|foreignObject|iframe|object|embed|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|foreignObject|iframe|object|embed|style)[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '');
+
+  if (typeof DOMParser !== 'undefined') {
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(`<svg xmlns="http://www.w3.org/2000/svg">${limpio}</svg>`, 'image/svg+xml');
+      if (!doc.querySelector('parsererror') && doc.documentElement) {
+        const prohibidos = ['script', 'foreignobject', 'iframe', 'object', 'embed'];
+        doc.documentElement.querySelectorAll('*').forEach((node) => {
+          const tag = node.tagName.toLowerCase();
+          if (prohibidos.includes(tag)) {
+            node.remove();
+            return;
+          }
+          Array.from(node.attributes).forEach((attr) => {
+            const nombre = attr.name.toLowerCase();
+            const valor = attr.value.trim().toLowerCase();
+            if (nombre.startsWith('on') || valor.startsWith('javascript:')) {
+              node.removeAttribute(attr.name);
+            }
+          });
+        });
+        limpio = Array.from(doc.documentElement.childNodes)
+          .map((n) => new XMLSerializer().serializeToString(n))
+          .join('');
+      }
+    } catch {
+      // Mantiene el saneamiento basado en expresiones regulares si XMLSerializer no está disponible
+    }
+  }
+
+  return limpio;
+}
+
+function parsearTransformBasico(transformStr: string): {
+  x?: number;
+  y?: number;
+  rotacion?: number;
+  escala?: number;
+} {
+  const out: { x?: number; y?: number; rotacion?: number; escala?: number } = {};
+  const tMatch = transformStr.match(/translate\(\s*([-\d.]+)(?:[,\s]+([-\d.]+))?\s*\)/i);
+  if (tMatch) {
+    out.x = Number(tMatch[1]);
+    if (tMatch[2] !== undefined) out.y = Number(tMatch[2]);
+  }
+  const rMatch = transformStr.match(/rotate\(\s*([-\d.]+)/i);
+  if (rMatch) out.rotacion = Number(rMatch[1]);
+  const sMatch = transformStr.match(/scale\(\s*([-\d.]+)/i);
+  if (sMatch) out.escala = Number(sMatch[1]);
+  return out;
+}
+
+function extraerElementosDesdeSvgLegacy(svgStr: string): ElementoGeo[] {
+  if (typeof DOMParser === 'undefined') return [];
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgStr, 'image/svg+xml');
+    if (doc.querySelector('parsererror')) return [];
+    const svgEl = doc.querySelector('svg');
+    if (!svgEl) return [];
+
+    const resultado: ElementoGeo[] = [];
+
+    const grupos = Array.from(svgEl.children).filter(
+      (n) => n.tagName.toLowerCase() === 'g'
+    );
+
+    if (grupos.length > 0) {
+      for (const g of grupos) {
+        const tf = parsearTransformBasico(g.getAttribute('transform') || '');
+        const opAttr = Number(g.getAttribute('opacity') ?? '1');
+        const rect = g.querySelector('rect');
+        const circle = g.querySelector('circle');
+        const polygon = g.querySelector('polygon');
+        const polyline = g.querySelector('polyline');
+        const line = g.querySelector('line');
+        const text = g.querySelector('text');
+
+        if (rect) {
+          const w = Number(rect.getAttribute('width') || 80);
+          const h = Number(rect.getAttribute('height') || 80);
+          const stroke = rect.getAttribute('stroke') || '#38BDF8';
+          const fill = rect.getAttribute('fill') || 'transparent';
+          const sw = Number(rect.getAttribute('stroke-width') || 2);
+          const dashed = Boolean(rect.getAttribute('stroke-dasharray'));
+          const tipo: TipoElementoGeo =
+            Math.abs(w - h) < 2 ? 'cuadrado' : 'rectangulo';
+          resultado.push(
+            normalizarElementoGeo(
+              {
+                tipo,
+                x: tf.x ?? 210,
+                y: tf.y ?? 130,
+                ancho: Math.max(20, w),
+                alto: Math.max(16, h),
+                rotacion: tf.rotacion ?? 0,
+                escala: tf.escala ?? 1,
+                stroke,
+                fill,
+                strokeWidth: sw,
+                estiloLinea: dashed ? 'punteada' : 'entera',
+                opacidad: Number.isNaN(opAttr) ? 1 : opAttr,
+                texto: text?.textContent?.trim() || '',
+                colorTexto: text?.getAttribute('fill') || '#F8FAFC',
+              },
+              resultado.length
+            )
+          );
+        } else if (circle) {
+          const r = Number(circle.getAttribute('r') || 36);
+          const stroke = circle.getAttribute('stroke') || '#E879F9';
+          const fill = circle.getAttribute('fill') || 'transparent';
+          const sw = Number(circle.getAttribute('stroke-width') || 2);
+          const dashed = Boolean(circle.getAttribute('stroke-dasharray'));
+          resultado.push(
+            normalizarElementoGeo(
+              {
+                tipo: 'circulo',
+                x: tf.x ?? 210,
+                y: tf.y ?? 130,
+                ancho: Math.max(24, r * 2),
+                alto: Math.max(24, r * 2),
+                rotacion: tf.rotacion ?? 0,
+                escala: tf.escala ?? 1,
+                stroke,
+                fill,
+                strokeWidth: sw,
+                estiloLinea: dashed ? 'punteada' : 'entera',
+                opacidad: Number.isNaN(opAttr) ? 1 : opAttr,
+                texto: text?.textContent?.trim() || '',
+                colorTexto: text?.getAttribute('fill') || '#F8FAFC',
+              },
+              resultado.length
+            )
+          );
+        } else if (polygon || polyline) {
+          const fuente = polygon || polyline!;
+          const rawPts = (fuente.getAttribute('points') || '')
+            .trim()
+            .split(/[\s]+/)
+            .map((pair) => {
+              const [px, py] = pair.split(',').map(Number);
+              return Number.isFinite(px) && Number.isFinite(py) ? { x: px, y: py } : null;
+            })
+            .filter((p): p is { x: number; y: number } => p !== null);
+
+          if (rawPts.length >= 2) {
+            const xs = rawPts.map((p) => p.x);
+            const ys = rawPts.map((p) => p.y);
+            const minX = Math.min(...xs);
+            const maxX = Math.max(...xs);
+            const minY = Math.min(...ys);
+            const maxY = Math.max(...ys);
+            const cxLocal = (minX + maxX) / 2;
+            const cyLocal = (minY + maxY) / 2;
+            const stroke = fuente.getAttribute('stroke') || '#FACC15';
+            const fill = polygon
+              ? fuente.getAttribute('fill') || 'rgba(250,204,21,0.16)'
+              : 'transparent';
+            const sw = Number(fuente.getAttribute('stroke-width') || 2);
+            const dashed = Boolean(fuente.getAttribute('stroke-dasharray'));
+
+            resultado.push(
+              normalizarElementoGeo(
+                {
+                  tipo: 'libre',
+                  x: (tf.x ?? 0) + cxLocal,
+                  y: (tf.y ?? 0) + cyLocal,
+                  ancho: Math.max(24, maxX - minX),
+                  alto: Math.max(24, maxY - minY),
+                  rotacion: tf.rotacion ?? 0,
+                  escala: tf.escala ?? 1,
+                  lados: rawPts.length,
+                  stroke,
+                  fill,
+                  strokeWidth: sw,
+                  estiloLinea: dashed ? 'punteada' : 'entera',
+                  opacidad: Number.isNaN(opAttr) ? 1 : opAttr,
+                  puntos: rawPts.map((p) => ({
+                    x: Number((p.x - cxLocal).toFixed(1)),
+                    y: Number((p.y - cyLocal).toFixed(1)),
+                  })),
+                  cerrado: Boolean(polygon) && rawPts.length >= 3,
+                },
+                resultado.length
+              )
+            );
+          }
+        } else if (line) {
+          const x1 = Number(line.getAttribute('x1') || -60);
+          const y1 = Number(line.getAttribute('y1') || 0);
+          const x2 = Number(line.getAttribute('x2') || 60);
+          const y2 = Number(line.getAttribute('y2') || 0);
+          const len = Math.max(24, Math.hypot(x2 - x1, y2 - y1));
+          const angLocal = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
+          const stroke = line.getAttribute('stroke') || '#FACC15';
+          const sw = Number(line.getAttribute('stroke-width') || 2);
+          const dashed = Boolean(line.getAttribute('stroke-dasharray'));
+          resultado.push(
+            normalizarElementoGeo(
+              {
+                tipo: 'recta',
+                x: (tf.x ?? 210) + (x1 + x2) / 2,
+                y: (tf.y ?? 130) + (y1 + y2) / 2,
+                ancho: len,
+                alto: 16,
+                rotacion: Math.round((tf.rotacion ?? 0) + angLocal),
+                escala: tf.escala ?? 1,
+                stroke,
+                fill: 'transparent',
+                strokeWidth: sw,
+                estiloLinea: dashed ? 'punteada' : 'entera',
+                opacidad: Number.isNaN(opAttr) ? 1 : opAttr,
+              },
+              resultado.length
+            )
+          );
+        } else if (text && text.textContent?.trim()) {
+          const tx = Number(text.getAttribute('x') || 0);
+          const ty = Number(text.getAttribute('y') || 0);
+          resultado.push(
+            normalizarElementoGeo(
+              {
+                tipo: 'etiqueta',
+                x: (tf.x ?? 210) + tx,
+                y: (tf.y ?? 130) + ty,
+                rotacion: tf.rotacion ?? 0,
+                escala: tf.escala ?? 1,
+                texto: text.textContent.trim(),
+                colorTexto: text.getAttribute('fill') || '#67E8F9',
+                opacidad: Number.isNaN(opAttr) ? 1 : opAttr,
+              },
+              resultado.length
+            )
+          );
+        }
+      }
+      if (resultado.length > 0) return resultado;
+    }
+
+    for (const node of Array.from(svgEl.children)) {
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'rect') {
+        const x = Number(node.getAttribute('x') || 0);
+        const y = Number(node.getAttribute('y') || 0);
+        const w = Number(node.getAttribute('width') || 0);
+        const h = Number(node.getAttribute('height') || 0);
+        if (w >= 410 && h >= 250 && x <= 2 && y <= 2) continue;
+        resultado.push(
+          normalizarElementoGeo(
+            {
+              tipo: Math.abs(w - h) < 2 ? 'cuadrado' : 'rectangulo',
+              x: x + w / 2,
+              y: y + h / 2,
+              ancho: Math.max(20, w),
+              alto: Math.max(16, h),
+              stroke: node.getAttribute('stroke') || '#38BDF8',
+              fill: node.getAttribute('fill') || 'transparent',
+              strokeWidth: Number(node.getAttribute('stroke-width') || 2),
+            },
+            resultado.length
+          )
+        );
+      } else if (tag === 'circle') {
+        const cx = Number(node.getAttribute('cx') || 210);
+        const cy = Number(node.getAttribute('cy') || 130);
+        const r = Number(node.getAttribute('r') || 36);
+        resultado.push(
+          normalizarElementoGeo(
+            {
+              tipo: 'circulo',
+              x: cx,
+              y: cy,
+              ancho: Math.max(24, r * 2),
+              alto: Math.max(24, r * 2),
+              stroke: node.getAttribute('stroke') || '#E879F9',
+              fill: node.getAttribute('fill') || 'transparent',
+              strokeWidth: Number(node.getAttribute('stroke-width') || 2),
+            },
+            resultado.length
+          )
+        );
+      } else if (tag === 'text' && node.textContent?.trim()) {
+        resultado.push(
+          normalizarElementoGeo(
+            {
+              tipo: 'etiqueta',
+              x: Number(node.getAttribute('x') || 210),
+              y: Number(node.getAttribute('y') || 130),
+              texto: node.textContent.trim(),
+              colorTexto: node.getAttribute('fill') || '#67E8F9',
+            },
+            resultado.length
+          )
+        );
+      }
+    }
+
+    return resultado;
+  } catch {
+    return [];
+  }
+}
+
+function extraerImagenBaseDesdeSvg(svgStr: string): string | null {
+  const limpio = svgStr.trim();
+  if (!limpio) return null;
+  const attrMatch =
+    limpio.match(/data-gurilab-imagen-base="([\s\S]*?)"(?=\s|>)/) ||
+    limpio.match(/data-gurilab-imagen-base='([\s\S]*?)'(?=\s|>)/);
+  if (attrMatch?.[1]) {
+    return decodificarAtributoXml(attrMatch[1]);
+  }
+  const imgMatch =
+    limpio.match(/<image[^>]*\b(?:href|xlink:href)="([^"]+)"/i) ||
+    limpio.match(/<image[^>]*\b(?:href|xlink:href)='([^']+)'/i);
+  return imgMatch?.[1] ? decodificarAtributoXml(imgMatch[1]) : null;
+}
+
 function extraerElementosDesdeSvgInicial(svgStr: string): ElementoGeo[] {
   const limpio = svgStr.trim();
   if (!limpio) return [];
 
-  const matchAttr = limpio.match(/data-gurilab-elementos="([^"]*)"/);
-  if (matchAttr && matchAttr[1]) {
+  const matchDoble = limpio.match(/data-gurilab-elementos="([\s\S]*?)"(?=\s|>)/);
+  const matchSimple = limpio.match(/data-gurilab-elementos='([\s\S]*?)'(?=\s|>)/);
+  const rawAttr = matchDoble?.[1] ?? matchSimple?.[1];
+
+  if (rawAttr) {
     try {
-      const jsonStr = matchAttr[1]
-        .replace(/&quot;/g, '"')
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>');
+      const jsonStr = decodificarAtributoXml(rawAttr);
       const parsed = JSON.parse(jsonStr);
       if (Array.isArray(parsed) && parsed.length > 0) {
         return parsed.map((item, idx) => normalizarElementoGeo(item, idx));
       }
     } catch {
-      // Si el JSON no se puede leer, continúa sin fallar
+      // Si el JSON no se puede parsear, intenta reconstruir desde el SVG
     }
   }
 
-  return [];
+  return extraerElementosDesdeSvgLegacy(limpio);
 }
 
 function escapeXml(str: string): string {
@@ -733,8 +1069,8 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
 
     cuerpo = `
       <foreignObject x="${(-w / 2).toFixed(1)}" y="${(-h / 2).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}">
-        <div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;box-sizing:border-box;background:${bgTabla};border:${borderStyle};border-radius:4px;overflow:hidden;">
-          <table style="width:100%;height:100%;border-collapse:collapse;table-layout:fixed;">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;box-sizing:border-box;background:${bgTabla};border:${borderStyle};border-radius:4px;overflow:hidden;pointer-events:none;">
+          <table style="width:100%;height:100%;border-collapse:collapse;table-layout:fixed;pointer-events:none;">
             <tbody>${filasHtml}</tbody>
           </table>
         </div>
@@ -790,9 +1126,10 @@ export function construirSvgDesdeElementos(elementos: ElementoGeo[]): string {
 }
 
 function construirSvgConImagenDirecta(imageUrl: string): string {
-  return `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg">
+  const imgEscapada = escapeXml(imageUrl);
+  return `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg" data-gurilab-imagen-base="${imgEscapada}">
   <rect width="420" height="260" rx="12" fill="#0d071c"/>
-  <image href="${imageUrl}" x="16" y="12" width="388" height="236" preserveAspectRatio="xMidYMid meet"/>
+  <image href="${imgEscapada}" x="16" y="12" width="388" height="236" preserveAspectRatio="xMidYMid meet"/>
 </svg>`;
 }
 
@@ -805,6 +1142,11 @@ export default function EditorFigurasGeometria({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
+  const imagenInicial = useMemo(
+    () => (svgInicial?.trim() ? extraerImagenBaseDesdeSvg(svgInicial) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   const [elementos, setElementos] = useState<ElementoGeo[]>(elementosIniciales);
   const [seleccionadosIds, setSeleccionadosIds] = useState<string[]>(() =>
@@ -813,7 +1155,8 @@ export default function EditorFigurasGeometria({
   const [svgExternoOverride, setSvgExternoOverride] = useState<string | null>(() => {
     const limpio = svgInicial?.trim() || '';
     if (!limpio) return null;
-    return elementosIniciales.length > 0 ? null : limpio;
+    if (elementosIniciales.length > 0) return null;
+    return imagenInicial ? limpio : limpio;
   });
 
   // Modo dibujo libre punto a punto
@@ -841,9 +1184,8 @@ export default function EditorFigurasGeometria({
     x2: number;
     y2: number;
   } | null>(null);
-  const seMovioDuranteDragRef = useRef<boolean>(false);
 
-  const [imagenUrl, setImagenUrl] = useState<string | null>(null);
+  const [imagenUrl, setImagenUrl] = useState<string | null>(imagenInicial);
   const [mostrarBaseImagen, setMostrarBaseImagen] = useState<boolean>(true);
   const [opacidadBase, setOpacidadBase] = useState<number>(0.45);
   const [copiadoSvg, setCopiadoSvg] = useState<boolean>(false);
@@ -851,6 +1193,11 @@ export default function EditorFigurasGeometria({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const ultimoSvgInicialRef = useRef<string>(svgInicial?.trim() || '');
+  const elementosRef = useRef<ElementoGeo[]>(elementosIniciales);
+
+  useEffect(() => {
+    elementosRef.current = elementos;
+  }, [elementos]);
 
   useEffect(() => {
     const limpio = svgInicial?.trim() || '';
@@ -861,10 +1208,17 @@ export default function EditorFigurasGeometria({
       setElementos([]);
       setSeleccionadosIds([]);
       setSvgExternoOverride(null);
+      setImagenUrl(null);
       return;
     }
 
     const extraidos = extraerElementosDesdeSvgInicial(limpio);
+    const imgDetectada = extraerImagenBaseDesdeSvg(limpio);
+    if (imgDetectada) {
+      setImagenUrl(imgDetectada);
+      setMostrarBaseImagen(true);
+    }
+
     if (extraidos.length > 0) {
       setElementos(extraidos);
       setSeleccionadosIds([extraidos[extraidos.length - 1].id]);
@@ -881,7 +1235,7 @@ export default function EditorFigurasGeometria({
   const seleccionado = useMemo(() => {
     if (seleccionadosIds.length === 0) return null;
     const ultimoId = seleccionadosIds[seleccionadosIds.length - 1];
-    return elementos.find((e) => e.id === ultimoId) || null;
+    return elementos.find((e) => e.id === ultimoId) || elementos[elementos.length - 1] || null;
   }, [elementos, seleccionadosIds]);
 
   const elementosSeleccionados = useMemo(
@@ -915,12 +1269,16 @@ export default function EditorFigurasGeometria({
     };
   }, [elementosSeleccionados]);
 
-  const sincronizarElementos = (next: ElementoGeo[]) => {
-    const svgGenerado = next.length > 0 ? construirSvgDesdeElementos(next) : '';
+  const emitirSvg = (lista: ElementoGeo[]) => {
+    const svgGenerado = lista.length > 0 ? construirSvgDesdeElementos(lista) : '';
     ultimoSvgInicialRef.current = svgGenerado.trim();
-    setElementos(next);
     setSvgExternoOverride(null);
     onChangeSvg(svgGenerado);
+  };
+
+  const sincronizarElementos = (next: ElementoGeo[]) => {
+    setElementos(next);
+    emitirSvg(next);
   };
 
   const normalizarGrados = (grados: number) => {
@@ -1168,7 +1526,6 @@ export default function EditorFigurasGeometria({
     if (dibujandoLibre) return;
     e.stopPropagation();
     setSvgExternoOverride(null);
-    seMovioDuranteDragRef.current = false;
     const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
 
     let idsActivos = seleccionadosIds;
@@ -1181,8 +1538,8 @@ export default function EditorFigurasGeometria({
         idsActivos = [...seleccionadosIds, el.id];
         setSeleccionadosIds(idsActivos);
       }
-    } else if (!seleccionadosSet.has(el.id)) {
-      idsActivos = [el.id];
+    } else {
+      idsActivos = seleccionadosSet.has(el.id) ? seleccionadosIds : [el.id];
       setSeleccionadosIds(idsActivos);
     }
 
@@ -1217,7 +1574,6 @@ export default function EditorFigurasGeometria({
   const iniciarEscalarGrupo = (e: React.PointerEvent) => {
     if (!boundsGrupo || elementosSeleccionados.length < 2) return;
     e.stopPropagation();
-    seMovioDuranteDragRef.current = false;
     const pt = obtenerCoordenadasSvg(e.clientX, e.clientY);
     const dist = Math.max(12, Math.hypot(pt.x - boundsGrupo.cx, pt.y - boundsGrupo.cy));
     setArrastrandoId('__grupo__');
@@ -1254,7 +1610,6 @@ export default function EditorFigurasGeometria({
     }
 
     if (svgExternoOverride) return;
-    seMovioDuranteDragRef.current = false;
     setArrastrandoId('__caja__');
     setModoArrastre('seleccion_caja');
     setCajaSeleccion({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
@@ -1270,7 +1625,6 @@ export default function EditorFigurasGeometria({
     }
 
     if (!arrastrandoId || !modoArrastre) return;
-    seMovioDuranteDragRef.current = true;
 
     if (modoArrastre === 'seleccion_caja' && cajaSeleccion) {
       setCajaSeleccion((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
@@ -1299,7 +1653,7 @@ export default function EditorFigurasGeometria({
           escala: Number(nuevaEsc.toFixed(2)),
         };
       });
-      sincronizarElementos(next);
+      setElementos(next);
       return;
     }
 
@@ -1360,11 +1714,17 @@ export default function EditorFigurasGeometria({
       return el;
     });
 
-    sincronizarElementos(next);
+    setElementos(next);
   };
 
   const handlePointerUpCanvas = (e: React.PointerEvent<SVGSVGElement>) => {
     e.stopPropagation();
+
+    const huboTransformacion =
+      modoArrastre === 'mover' ||
+      modoArrastre === 'rotar' ||
+      modoArrastre === 'redimensionar' ||
+      modoArrastre === 'escalar_grupo';
 
     if (modoArrastre === 'seleccion_caja' && cajaSeleccion) {
       const minX = Math.min(cajaSeleccion.x1, cajaSeleccion.x2);
@@ -1381,11 +1741,11 @@ export default function EditorFigurasGeometria({
             return b.maxX >= minX && b.minX <= maxX && b.maxY >= minY && b.minY <= maxY;
           })
           .map((el) => el.id);
-        setSeleccionadosIds(
-          e.shiftKey ? Array.from(new Set([...seleccionadosIds, ...matched])) : matched
-        );
-      } else if (!e.shiftKey) {
-        setSeleccionadosIds([]);
+        if (matched.length > 0) {
+          setSeleccionadosIds(
+            e.shiftKey ? Array.from(new Set([...seleccionadosIds, ...matched])) : matched
+          );
+        }
       }
       setCajaSeleccion(null);
     }
@@ -1393,6 +1753,10 @@ export default function EditorFigurasGeometria({
     setArrastrandoId(null);
     setModoArrastre(null);
     setInicioGrupoDrag(null);
+
+    if (huboTransformacion) {
+      emitirSvg(elementosRef.current);
+    }
   };
 
   const handleArchivoImagen = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1448,6 +1812,22 @@ export default function EditorFigurasGeometria({
           🎨 MÓDULO EDITOR DE FORMAS Y FIGURAS GEOMÉTRICAS
         </span>
         <div className="flex flex-wrap items-center gap-2">
+          {elementos.length > 0 && !svgExternoOverride && !dibujandoLibre && (
+            <select
+              value={seleccionado?.id || ''}
+              onChange={(e) => {
+                if (e.target.value) setSeleccionadosIds([e.target.value]);
+              }}
+              aria-label="Seleccionar elemento del lienzo"
+              className="px-2 py-1 rounded bg-slate-950 text-cyan-200 border border-purple-700 text-[11px] font-semibold"
+            >
+              {elementos.map((el, idx) => (
+                <option key={el.id} value={el.id}>
+                  {idx + 1}. {el.tipo} {el.texto ? `(${el.texto})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
           {elementosSeleccionados.length > 0 && !svgExternoOverride && !dibujandoLibre && (
             <>
               <span className="px-2 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/40 text-[10px] font-bold">
@@ -1609,7 +1989,7 @@ export default function EditorFigurasGeometria({
             </div>
             <div
               className="w-full max-h-[260px] flex items-center justify-center overflow-hidden"
-              dangerouslySetInnerHTML={{ __html: svgExternoOverride }}
+              dangerouslySetInnerHTML={{ __html: sanearFragmentoSvg(svgExternoOverride) }}
             />
           </div>
         ) : (
@@ -1665,6 +2045,12 @@ export default function EditorFigurasGeometria({
               const rotHandleY = -halfH - 28;
               const scaleHandleX = halfW + 10;
               const scaleHandleY = halfH + 10;
+              const cuerpoInterno = sanearFragmentoSvg(
+                renderElementoSvgString(
+                  { ...el, x: 0, y: 0, rotacion: 0, escala: 1 },
+                  false
+                ).replace(/^<g[^>]*>|<\/g>$/g, '')
+              );
 
               return (
                 <g key={el.id}>
@@ -1674,14 +2060,7 @@ export default function EditorFigurasGeometria({
                     onPointerDown={(e) => iniciarInteraccionElemento(e, el, 'mover')}
                     className={dibujandoLibre ? 'cursor-crosshair' : 'cursor-move'}
                   >
-                    <g
-                      dangerouslySetInnerHTML={{
-                        __html: renderElementoSvgString(
-                          { ...el, x: 0, y: 0, rotacion: 0, escala: 1 },
-                          false
-                        ).replace(/^<g[^>]*>|<\/g>$/g, ''),
-                      }}
-                    />
+                    <g dangerouslySetInnerHTML={{ __html: cuerpoInterno }} />
                     <rect
                       x={(-halfW).toFixed(1)}
                       y={(-halfH).toFixed(1)}

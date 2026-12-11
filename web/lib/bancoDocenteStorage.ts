@@ -120,6 +120,69 @@ function crearContextoGauss(params: {
   };
 }
 
+function leerArrayDesdeStorage<T extends { id?: unknown }>(
+  key: string,
+  fallback: T[],
+  guardaItem?: (item: unknown) => item is T
+): T[] {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
+    if (guardaItem) {
+      const validos = parsed.filter(guardaItem);
+      return validos.length > 0 ? validos : fallback;
+    }
+    return parsed as T[];
+  } catch {
+    return fallback;
+  }
+}
+
+function esObjetoConId(item: unknown): item is { id: string } {
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    'id' in item &&
+    typeof (item as { id?: unknown }).id === 'string' &&
+    (item as { id: string }).id.trim().length > 0
+  );
+}
+
+function esEstacionValida(item: unknown): item is EstacionModulo {
+  if (!esObjetoConId(item)) return false;
+  const est = item as Partial<EstacionModulo>;
+  return (
+    typeof est.nombre === 'string' &&
+    typeof est.temaRepositorio === 'string' &&
+    Array.isArray(est.misiones)
+  );
+}
+
+function esEjercicioValido(item: unknown): item is EjercicioRepositorio {
+  if (!esObjetoConId(item)) return false;
+  const ej = item as Partial<EjercicioRepositorio>;
+  return (
+    typeof ej.tema === 'string' &&
+    typeof ej.titulo === 'string' &&
+    typeof ej.enunciado === 'string' &&
+    typeof ej.respuesta === 'string'
+  );
+}
+
+function esClaseValida(item: unknown): item is ClaseDocente {
+  if (!esObjetoConId(item)) return false;
+  const cl = item as Partial<ClaseDocente>;
+  return (
+    typeof cl.nombre === 'string' &&
+    typeof cl.codigoVinculacion === 'string' &&
+    Array.isArray(cl.alumnosVinculados) &&
+    Array.isArray(cl.asignaciones)
+  );
+}
+
 export const ESTACIONES_INICIALES: EstacionModulo[] = [
   {
     id: 'est-numerico',
@@ -763,15 +826,7 @@ export function slugifyTema(texto: string): string {
 }
 
 export function cargarCatalogoEstaciones(): EstacionModulo[] {
-  if (typeof window === 'undefined') return ESTACIONES_INICIALES;
-  try {
-    const raw = window.localStorage.getItem(KEY_CATALOGO_ESTACIONES);
-    if (!raw) return ESTACIONES_INICIALES;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : ESTACIONES_INICIALES;
-  } catch {
-    return ESTACIONES_INICIALES;
-  }
+  return leerArrayDesdeStorage(KEY_CATALOGO_ESTACIONES, ESTACIONES_INICIALES, esEstacionValida);
 }
 
 export function guardarCatalogoEstaciones(estaciones: EstacionModulo[]): void {
@@ -792,14 +847,16 @@ export function agregarEstacion(
     misiones?: MisionSubmodulo[];
   }
 ): EstacionModulo[] {
-  const id = nueva.id || `est-${slugifyTema(nueva.temaRepositorio)}-${Date.now()}`;
-  const slug = nueva.slug || slugifyTema(nueva.temaRepositorio || nueva.nombre);
+  const temaLimpio = nueva.temaRepositorio.trim();
+  const nombreLimpio = nueva.nombre.trim();
+  const slug = nueva.slug?.trim() || slugifyTema(temaLimpio || nombreLimpio);
+  const id = nueva.id?.trim() || `est-${slug}-${Date.now()}`;
   const orden = nueva.orden ?? estaciones.length + 1;
   const estacionCompleta: EstacionModulo = {
     id,
     slug,
-    nombre: nueva.nombre.trim(),
-    temaRepositorio: nueva.temaRepositorio.trim(),
+    nombre: nombreLimpio,
+    temaRepositorio: temaLimpio,
     subtemas: nueva.subtemas ?? [],
     niveles: nueva.niveles?.length ? nueva.niveles : ['IA', 'IB', 'IC'],
     orden,
@@ -822,22 +879,27 @@ export function actualizarEstacion(
       if (est.id !== estacionId) return est;
       const temaActualizado = patch.temaRepositorio?.trim() || est.temaRepositorio;
       const slugActualizado = patch.slug?.trim() || est.slug || slugifyTema(temaActualizado);
-      const misionesActualizadas = est.misiones.map((m) => ({
+      const misionesFuente = patch.misiones ?? est.misiones;
+      const misionesActualizadas = misionesFuente.map((m) => ({
         ...m,
+        estacionId: est.id,
         temaSlug: slugActualizado,
         contextoGauss: {
           ...m.contextoGauss,
           temaSlug: slugActualizado,
           temaNombre: temaActualizado,
+          niveles: m.niveles,
+          subtema: m.subtema,
           ragFiltroTema: slugActualizado,
         },
       }));
       return {
         ...est,
         ...patch,
+        nombre: patch.nombre !== undefined ? patch.nombre.trim() : est.nombre,
         temaRepositorio: temaActualizado,
         slug: slugActualizado,
-        misiones: patch.misiones ?? misionesActualizadas,
+        misiones: misionesActualizadas,
       };
     })
     .sort((a, b) => a.orden - b.orden);
@@ -861,7 +923,7 @@ export function agregarMisionAEstacion(
   const next = estaciones.map((est) => {
     if (est.id !== estacionId) return est;
     const orden = est.misiones.length + 1;
-    const id = misionInput.id || `mis-${est.slug}-${Date.now()}`;
+    const id = misionInput.id?.trim() || `mis-${est.slug}-${Date.now()}`;
     const niveles = misionInput.niveles?.length ? misionInput.niveles : est.niveles;
     const subtema = misionInput.subtema?.trim() || undefined;
     const nuevaMision: MisionSubmodulo = {
@@ -904,12 +966,21 @@ export function actualizarMisionEnEstacion(
     const misiones = est.misiones
       .map((m) => {
         if (m.id !== misionId) return m;
-        const subtema = patch.subtema !== undefined ? patch.subtema : m.subtema;
-        const niveles = patch.niveles ?? m.niveles;
-        const focoPedagogico = patch.focoPedagogico ?? m.contextoGauss.focoPedagogico;
+        const subtema =
+          patch.subtema !== undefined ? patch.subtema?.trim() || undefined : m.subtema;
+        const niveles = patch.niveles?.length ? patch.niveles : m.niveles;
+        const focoPedagogico =
+          patch.focoPedagogico?.trim() || m.contextoGauss.focoPedagogico;
         return {
           ...m,
           ...patch,
+          titulo: patch.titulo !== undefined ? patch.titulo.trim() : m.titulo,
+          resumenTeorico:
+            patch.resumenTeorico !== undefined
+              ? patch.resumenTeorico.trim()
+              : m.resumenTeorico,
+          ejemploGuia:
+            patch.ejemploGuia !== undefined ? patch.ejemploGuia.trim() : m.ejemploGuia,
           subtema,
           niveles,
           contextoGauss: {
@@ -931,15 +1002,7 @@ export function actualizarMisionEnEstacion(
 }
 
 export function cargarRepositorioGlobal(): EjercicioRepositorio[] {
-  if (typeof window === 'undefined') return REPOSITORIO_BASE;
-  try {
-    const raw = window.localStorage.getItem(KEY_REPOSITORIO);
-    if (!raw) return REPOSITORIO_BASE;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : REPOSITORIO_BASE;
-  } catch {
-    return REPOSITORIO_BASE;
-  }
+  return leerArrayDesdeStorage(KEY_REPOSITORIO, REPOSITORIO_BASE, esEjercicioValido);
 }
 
 export function guardarRepositorioGlobal(ejercicios: EjercicioRepositorio[]): void {
@@ -952,15 +1015,7 @@ export function guardarRepositorioGlobal(ejercicios: EjercicioRepositorio[]): vo
 }
 
 export function cargarClasesDocente(): ClaseDocente[] {
-  if (typeof window === 'undefined') return CLASES_INICIALES;
-  try {
-    const raw = window.localStorage.getItem(KEY_CLASES);
-    if (!raw) return CLASES_INICIALES;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : CLASES_INICIALES;
-  } catch {
-    return CLASES_INICIALES;
-  }
+  return leerArrayDesdeStorage(KEY_CLASES, CLASES_INICIALES, esClaseValida);
 }
 
 export function guardarClasesDocente(clases: ClaseDocente[]): void {
@@ -978,6 +1033,7 @@ export function eliminarEstacion(
 ): EstacionModulo[] {
   const next = estaciones
     .filter((est) => est.id !== estacionId)
+    .sort((a, b) => a.orden - b.orden)
     .map((est, idx) => ({ ...est, orden: idx + 1 }));
   guardarCatalogoEstaciones(next);
   return next;
@@ -992,6 +1048,7 @@ export function eliminarMisionDeEstacion(
     if (est.id !== estacionId) return est;
     const misiones = est.misiones
       .filter((m) => m.id !== misionId)
+      .sort((a, b) => a.orden - b.orden)
       .map((m, idx) => ({ ...m, orden: idx + 1 }));
     return { ...est, misiones };
   });

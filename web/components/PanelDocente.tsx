@@ -9,6 +9,7 @@ import {
   ClaseDocente,
   EjercicioRepositorio,
   EstacionModulo,
+  ESTACIONES_INICIALES,
   guardarClasesDocente,
   guardarRepositorioGlobal,
 } from '@/lib/bancoDocenteStorage';
@@ -80,6 +81,16 @@ interface FeedbackApi {
   created_at?: string;
 }
 
+const KEY_SESION_DOCENTE = 'gurilab_sesion_docente';
+
+function sanearSvgPreview(svg: string): string {
+  return svg
+    .replace(/<(script|foreignObject|iframe|object|embed|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(script|foreignObject|iframe|object|embed|style)[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, '');
+}
+
 export default function PanelDocente({
   onCerrar,
   onAbrirSuperAdmin,
@@ -88,34 +99,55 @@ export default function PanelDocente({
   ejerciciosExternos,
   onChangeEjerciciosExternos,
 }: PanelDocenteProps) {
-  const [sesionLocal, setSesionLocal] = useState<SesionDocenteActiva | null>(() => {
-    if (docenteActual) return docenteActual;
-    try {
-      const saved = localStorage.getItem('gurilab_sesion_docente');
-      return saved ? (JSON.parse(saved) as SesionDocenteActiva) : null;
-    } catch {
-      return null;
+  const [sesionLocal, setSesionLocal] = useState<SesionDocenteActiva | null>(
+    docenteActual ?? null
+  );
+
+  // Catálogo modular de estaciones y misiones
+  const [estaciones, setEstaciones] = useState<EstacionModulo[]>(ESTACIONES_INICIALES);
+
+  // Clases y repositorio local compartidos
+  const [clasesLocales, setClasesLocales] = useState<ClaseDocente[]>([]);
+  const [repoInterno, setRepoInterno] = useState<EjercicioRepositorio[]>([]);
+
+  // Hidratación segura en el cliente
+  useEffect(() => {
+    const estacionesCargadas = cargarCatalogoEstaciones();
+    setEstaciones(estacionesCargadas);
+    setClasesLocales(cargarClasesDocente());
+    if (!ejerciciosExternos) {
+      setRepoInterno(cargarRepositorioGlobal());
     }
-  });
+    if (!docenteActual) {
+      try {
+        const saved = window.localStorage.getItem(KEY_SESION_DOCENTE);
+        if (saved) {
+          setSesionLocal(JSON.parse(saved) as SesionDocenteActiva);
+        }
+      } catch {
+        // ignorar error de storage
+      }
+    }
+  }, [docenteActual, ejerciciosExternos]);
 
   const sesion = docenteActual ?? sesionLocal;
 
-  const actualizarSesion = (next: SesionDocenteActiva | null) => {
-    setSesionLocal(next);
-    try {
-      if (next) {
-        localStorage.setItem('gurilab_sesion_docente', JSON.stringify(next));
-      } else {
-        localStorage.removeItem('gurilab_sesion_docente');
+  const actualizarSesion = useCallback(
+    (next: SesionDocenteActiva | null) => {
+      setSesionLocal(next);
+      try {
+        if (next) {
+          window.localStorage.setItem(KEY_SESION_DOCENTE, JSON.stringify(next));
+        } else {
+          window.localStorage.removeItem(KEY_SESION_DOCENTE);
+        }
+      } catch {
+        // ignorar error de storage
       }
-    } catch {
-      // ignorar error de storage
-    }
-    onLoginDocente?.(next);
-  };
-
-  // Catálogo modular de estaciones y misiones
-  const [estaciones] = useState<EstacionModulo[]>(() => cargarCatalogoEstaciones());
+      onLoginDocente?.(next);
+    },
+    [onLoginDocente]
+  );
 
   const estacionesActivas = useMemo(
     () => [...estaciones].sort((a, b) => a.orden - b.orden),
@@ -143,15 +175,8 @@ export default function PanelDocente({
   const [intentosApi, setIntentosApi] = useState<IntentoApi[]>([]);
   const [feedbacksApi, setFeedbacksApi] = useState<FeedbackApi[]>([]);
 
-  // Clases y repositorio local compartidos
-  const [clasesLocales, setClasesLocales] = useState<ClaseDocente[]>(() =>
-    cargarClasesDocente()
-  );
-  const [repoInterno, setRepoInterno] = useState<EjercicioRepositorio[]>(() =>
-    cargarRepositorioGlobal()
-  );
-
   const repositorio = ejerciciosExternos ?? repoInterno;
+
   const setRepositorio = useCallback(
     (
       updater:
@@ -188,6 +213,13 @@ export default function PanelDocente({
   const [temaGuiado, setTemaGuiado] = useState('');
   const [islaGuiadaId, setIslaGuiadaId] = useState<string>('1');
 
+  useEffect(() => {
+    if (!estacionClaseId && estacionesActivas[0]) {
+      setEstacionClaseId(estacionesActivas[0].id);
+      setMisionClaseId(estacionesActivas[0].misiones[0]?.id || '');
+    }
+  }, [estacionClaseId, estacionesActivas]);
+
   const misionesDeEstacionClase = useMemo(() => {
     const est = estacionesActivas.find((e) => e.id === estacionClaseId);
     return est ? [...est.misiones].sort((a, b) => a.orden - b.orden) : [];
@@ -206,7 +238,7 @@ export default function PanelDocente({
   );
   const [tituloEj, setTituloEj] = useState('');
   const [temaEj, setTemaEj] = useState(
-    estacionesActivas[0]?.temaRepositorio || 'Perímetros y áreas'
+    estacionesActivas[0]?.temaRepositorio || 'Geometría'
   );
   const [subtemaEj, setSubtemaEj] = useState<string>(
     estacionesActivas[0]?.misiones[0]?.subtema || ''
@@ -219,6 +251,17 @@ export default function PanelDocente({
   const [pista2Ej, setPista2Ej] = useState('');
   const [svgEj, setSvgEj] = useState('');
   const [publicoEj, setPublicoEj] = useState(true);
+
+  useEffect(() => {
+    if (!estacionEjId && estacionesActivas[0]) {
+      const primera = estacionesActivas[0];
+      setEstacionEjId(primera.id);
+      setTemaEj(primera.temaRepositorio);
+      const m0 = [...primera.misiones].sort((a, b) => a.orden - b.orden)[0];
+      setMisionEjId(m0?.id || '');
+      setSubtemaEj(m0?.subtema || primera.subtemas[0] || '');
+    }
+  }, [estacionEjId, estacionesActivas]);
 
   const misionesDeEstacionEj = useMemo(() => {
     const est = estacionesActivas.find((e) => e.id === estacionEjId);
@@ -379,11 +422,9 @@ export default function PanelDocente({
           alumnosVinculados: [],
           asignaciones: [],
         };
-        setClasesLocales((prev) => {
-          const next = [nuevaLocal, ...prev];
-          guardarClasesDocente(next);
-          return next;
-        });
+        const nextLocales = [nuevaLocal, ...clasesLocales];
+        setClasesLocales(nextLocales);
+        guardarClasesDocente(nextLocales);
         setNombreClase('');
         setTemaGuiado('');
         setMensajeEstado(`Clase "${data.clase.nombre_clase}" creada.`);
@@ -1079,10 +1120,7 @@ export default function PanelDocente({
                       />
                     </div>
 
-                    <EditorFigurasGeometria
-                      svgInicial={svgEj}
-                      onChangeSvg={setSvgEj}
-                    />
+                    <EditorFigurasGeometria svgInicial={svgEj} onChangeSvg={setSvgEj} />
 
                     <label className="flex items-center gap-2 text-slate-300">
                       <input
@@ -1122,7 +1160,9 @@ export default function PanelDocente({
                           {ej.svgCode && (
                             <div
                               className="w-full max-h-40 rounded-lg overflow-hidden bg-[#0d071c] border border-purple-900/80 flex items-center justify-center p-1"
-                              dangerouslySetInnerHTML={{ __html: ej.svgCode }}
+                              dangerouslySetInnerHTML={{
+                                __html: sanearSvgPreview(ej.svgCode),
+                              }}
                             />
                           )}
                           <div className="text-amber-300 font-semibold">

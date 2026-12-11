@@ -29,19 +29,19 @@ function resolverContextoCurricular(params: {
     .trim()
     .toLowerCase();
 
+  const temaBuscado = (params.tema || '').toString().trim().toLowerCase();
+
   const estacion =
     ESTACIONES_INICIALES.find((e) => e.id === params.estacionId) ||
     ESTACIONES_INICIALES.find(
       (e) =>
         e.slug.toLowerCase() === slugBuscado ||
-        e.temaRepositorio.toLowerCase() === (params.tema || '').toString().trim().toLowerCase()
+        (temaBuscado.length > 0 && e.temaRepositorio.toLowerCase() === temaBuscado)
     );
 
   const mision =
     estacion?.misiones.find((m) => m.id === params.misionId) ||
-    ESTACIONES_INICIALES.flatMap((e) => e.misiones).find(
-      (m) => m.id === params.misionId
-    );
+    ESTACIONES_INICIALES.flatMap((e) => e.misiones).find((m) => m.id === params.misionId);
 
   const temaActivo = (
     params.tema ||
@@ -57,6 +57,15 @@ function resolverContextoCurricular(params: {
   return { estacion, mision, temaActivo };
 }
 
+function limpiarJsonTexto(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+}
+
 export async function POST(req: NextRequest) {
   try {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -67,8 +76,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== 'object') {
+        return NextResponse.json({ error: 'Cuerpo de petición inválido.' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'JSON inválido en la petición.' }, { status: 400 });
+    }
+
     const ai = new GoogleGenAI({ apiKey });
-    const body = await req.json();
 
     const {
       modo = 'pista',
@@ -78,7 +97,11 @@ export async function POST(req: NextRequest) {
       temaSlug,
       subtema,
       estacionId,
+      estacionNombre,
       misionId,
+      misionTitulo,
+      resumenTeorico,
+      ejemploGuia,
       ragFiltroTema,
       nivelArena,
       enunciado,
@@ -87,24 +110,51 @@ export async function POST(req: NextRequest) {
       criteriosRubrica,
       respuestaModelo,
       focoPedagogico,
-    } = body;
+    } = body as Record<string, unknown>;
 
     const { estacion, mision, temaActivo } = resolverContextoCurricular({
-      estacionId,
-      misionId,
-      temaSlug,
-      ragFiltroTema,
-      tema,
+      estacionId: typeof estacionId === 'string' ? estacionId : undefined,
+      misionId: typeof misionId === 'string' ? misionId : undefined,
+      temaSlug: typeof temaSlug === 'string' ? temaSlug : undefined,
+      ragFiltroTema: typeof ragFiltroTema === 'string' ? ragFiltroTema : undefined,
+      tema: typeof tema === 'string' ? tema : undefined,
     });
 
-    const subtemaActivo = (subtema || mision?.subtema || '').toString().trim();
+    const estacionEtiqueta =
+      estacion?.nombre ||
+      (typeof estacionNombre === 'string' && estacionNombre.trim()) ||
+      (typeof estacionId === 'string' && estacionId.trim()) ||
+      'Estación Olímpica';
+
+    const misionEtiqueta =
+      mision?.titulo ||
+      (typeof misionTitulo === 'string' && misionTitulo.trim()) ||
+      (typeof misionId === 'string' && misionId.trim()) ||
+      '';
+
+    const resumenActivo = (
+      (typeof resumenTeorico === 'string' && resumenTeorico.trim()) ||
+      mision?.resumenTeorico ||
+      ''
+    ).trim();
+
+    const ejemploActivo = (
+      (typeof ejemploGuia === 'string' && ejemploGuia.trim()) ||
+      mision?.ejemploGuia ||
+      ''
+    ).trim();
+
+    const subtemaActivo = (
+      (typeof subtema === 'string' && subtema.trim()) ||
+      mision?.subtema ||
+      ''
+    ).trim();
+
     const focoActivo = (
-      focoPedagogico ||
+      (typeof focoPedagogico === 'string' && focoPedagogico.trim()) ||
       mision?.contextoGauss.focoPedagogico ||
       ''
-    )
-      .toString()
-      .trim();
+    ).trim();
 
     const modelo = process.env.GEMINI_TUTOR_MODEL || 'gemini-3.5-flash-lite';
 
@@ -114,19 +164,19 @@ export async function POST(req: NextRequest) {
         'Sos Gauss, un tutor olímpico de matemática cálido, alentador y riguroso para estudiantes de 10 a 12 años en Uruguay.',
         'Evaluá la explicación escrita del estudiante sin darle la respuesta final ni resolver el problema por él.',
         focoActivo ? `Foco pedagógico de la misión: ${focoActivo}` : null,
-        'Respondé ÚNICAMENTE un JSON válido con las claves exactas: "aprobado" (boolean), "puntaje" (número de 1 a 3) y "feedback" (string breve de máximo 3 oraciones).',
+        'Respondé ÚNICAMENTE un JSON válido con las claves exactas: "aprobado" (boolean), "puntaje" (entero de 1 a 3) y "feedback" (string breve de máximo 3 oraciones).',
       ]
         .filter(Boolean)
         .join('\n');
 
       const promptEval = [
-        `Estación: ${estacion?.nombre || estacionId || 'Estación Olímpica'}${mision ? ` | Misión: ${mision.titulo}` : ''}`,
-        `Tema: ${temaActivo}${subtemaActivo ? ` | Subtema: ${subtemaActivo}` : ''} | Nivel: ${nivelOlimpico || 'IC'}`,
-        mision?.resumenTeorico ? `Marco teórico de referencia: ${mision.resumenTeorico}` : null,
-        `Consigna: "${enunciado || ''}"`,
+        `Estación: ${estacionEtiqueta}${misionEtiqueta ? ` | Misión: ${misionEtiqueta}` : ''}`,
+        `Tema: ${temaActivo}${subtemaActivo ? ` | Subtema: ${subtemaActivo}` : ''} | Nivel: ${String(nivelOlimpico || 'IC')}`,
+        resumenActivo ? `Marco teórico de referencia: ${resumenActivo}` : null,
+        `Consigna: "${String(enunciado || '')}"`,
         `Criterios clave esperados: ${JSON.stringify(criteriosRubrica ?? [])}`,
-        `Respuesta modelo de referencia: "${respuestaModelo ?? ''}"`,
-        `Explicación del estudiante: "${intentoAlumno ?? ''}"`,
+        `Respuesta modelo de referencia: "${String(respuestaModelo ?? '')}"`,
+        `Explicación del estudiante: "${String(intentoAlumno ?? '')}"`,
       ]
         .filter(Boolean)
         .join('\n');
@@ -150,13 +200,16 @@ export async function POST(req: NextRequest) {
       });
 
       try {
-        const parsed = JSON.parse(resEval.text || '{}') as Partial<EvaluacionJustificacion>;
+        const textoLimpio = limpiarJsonTexto(resEval.text || '{}');
+        const parsed = JSON.parse(textoLimpio) as Partial<EvaluacionJustificacion>;
+        const puntajeNormalizado =
+          typeof parsed.puntaje === 'number' && Number.isFinite(parsed.puntaje)
+            ? Math.min(3, Math.max(1, Math.round(parsed.puntaje)))
+            : 1;
+
         return NextResponse.json({
           aprobado: Boolean(parsed.aprobado),
-          puntaje:
-            typeof parsed.puntaje === 'number' && parsed.puntaje >= 1 && parsed.puntaje <= 3
-              ? parsed.puntaje
-              : 1,
+          puntaje: puntajeNormalizado,
           feedback:
             typeof parsed.feedback === 'string' && parsed.feedback.trim()
               ? parsed.feedback.trim()
@@ -184,14 +237,14 @@ export async function POST(req: NextRequest) {
       .join('\n');
 
     const promptPista = [
-      `Estación: ${estacion?.nombre || estacionId || 'est-geometria'} | Misión: ${mision?.titulo || misionId || 'mision-1'}${capsulaId ? ` (${capsulaId})` : ''}`,
-      `Tema activo: ${temaActivo}${subtemaActivo ? ` | Subtema: ${subtemaActivo}` : ''} | Nivel: ${nivelOlimpico || 'IC'}`,
-      mision?.resumenTeorico ? `Idea teórica de la misión: ${mision.resumenTeorico}` : null,
-      mision?.ejemploGuia ? `Ejemplo análogo de referencia (no lo copies literal): ${mision.ejemploGuia}` : null,
-      nivelArena ? `Nivel de La Arena: ${nivelArena} de 3` : null,
-      enunciado ? `Consigna o problema: "${enunciado}"` : null,
-      diagnosticoTrampa ? `Posible error detectado: ${diagnosticoTrampa}` : null,
-      `Mensaje o intento del estudiante: "${intentoAlumno || ''}"`,
+      `Estación: ${estacionEtiqueta} | Misión: ${misionEtiqueta || 'mision-1'}${capsulaId ? ` (${String(capsulaId)})` : ''}`,
+      `Tema activo: ${temaActivo}${subtemaActivo ? ` | Subtema: ${subtemaActivo}` : ''} | Nivel: ${String(nivelOlimpico || 'IC')}`,
+      resumenActivo ? `Idea teórica de la misión: ${resumenActivo}` : null,
+      ejemploActivo ? `Ejemplo análogo de referencia (no lo copies literal): ${ejemploActivo}` : null,
+      nivelArena ? `Nivel de La Arena: ${String(nivelArena)} de 3` : null,
+      enunciado ? `Consigna o problema: "${String(enunciado)}"` : null,
+      diagnosticoTrampa ? `Posible error detectado: ${String(diagnosticoTrampa)}` : null,
+      `Mensaje o intento del estudiante: "${String(intentoAlumno || '')}"`,
     ]
       .filter(Boolean)
       .join('\n');
@@ -207,7 +260,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       mensaje:
         resPista.text?.trim() ||
-        diagnosticoTrampa ||
+        (typeof diagnosticoTrampa === 'string' && diagnosticoTrampa.trim()) ||
         'Revisá qué dato te da la consigna y qué te pide averiguar primero.',
     });
   } catch (error) {

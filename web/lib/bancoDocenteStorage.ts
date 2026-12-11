@@ -48,6 +48,11 @@ export interface EstacionModulo {
   misiones: MisionSubmodulo[];
 }
 
+export interface RespuestaEjercicio {
+  valor: string;
+  unidad?: string;
+}
+
 export interface EjercicioRepositorio {
   id: string;
   tema: string;
@@ -59,13 +64,15 @@ export interface EjercicioRepositorio {
   enunciado: string;
   respuesta: string;
   unidad?: string;
+  /** Lista opcional cuando el ejercicio tiene más de una respuesta */
+  respuestas?: RespuestaEjercicio[];
   /** Solución principal paso a paso */
   solucionExplicada: string;
   /** Estrategia o camino alternativo de resolución */
   solucionAlternativa?: string;
   /** Pistas socráticas para Gauss */
   pistas: string[];
-  /** Esquema SVG generado con ConstructorGeometrico o pegado */
+  /** Esquema SVG generado con ConstructorGeometrico / EditorFigurasGeometria o pegado */
   svgCode?: string;
   /** Metadatos del repositorio compartido */
   esBase: boolean;
@@ -180,7 +187,7 @@ export const ESTACIONES_INICIALES: EstacionModulo[] = [
         resumenTeorico:
           'Combinar condiciones de divisibilidad y cifras permite acotar el conjunto de números posibles hasta dar con el buscado.',
         ejemploGuia:
-          'Un número par mayor que 20 y menor que 30 cuya suma de cifras es 7 es el 25? No, 25 es impar; probá con pares entre 20 y 30: 20 (2), 22 (4), 24 (6), 26 (8), 28 (10).',
+          'Si buscamos un número par entre 20 y 30, probamos 20 (suma 2), 22 (suma 4), 24 (suma 6), 26 (suma 8) y 28 (suma 10).',
         contextoGauss: crearContextoGauss({
           temaSlug: 'numerico',
           temaNombre: 'Numérico',
@@ -745,12 +752,14 @@ export const CLASES_INICIALES: ClaseDocente[] = [
 ];
 
 export function slugifyTema(texto: string): string {
-  return texto
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'tema';
+  return (
+    texto
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'tema'
+  );
 }
 
 export function cargarCatalogoEstaciones(): EstacionModulo[] {

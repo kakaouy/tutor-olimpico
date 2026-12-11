@@ -39,6 +39,51 @@ function formatearErrorDb(err: { message?: string; hint?: string; code?: string 
   return partes.join(' · ');
 }
 
+function extraerRespuestasMultiples(solucionesPosibles: unknown) {
+  if (!Array.isArray(solucionesPosibles)) return undefined;
+  const bloque = solucionesPosibles.find(
+    (item): item is { tipo?: string; items?: Array<{ valor?: string; unidad?: string }> } =>
+      Boolean(item) &&
+      typeof item === 'object' &&
+      (item as { tipo?: string }).tipo === 'respuestas_multiples' &&
+      Array.isArray((item as { items?: unknown }).items)
+  );
+  if (!bloque?.items) return undefined;
+  const limpios = bloque.items
+    .filter((r) => r && typeof r.valor === 'string' && r.valor.trim().length > 0)
+    .map((r) => ({
+      valor: r.valor!.trim(),
+      unidad: typeof r.unidad === 'string' && r.unidad.trim() ? r.unidad.trim() : undefined,
+    }));
+  return limpios.length > 0 ? limpios : undefined;
+}
+
+function prepararSolucionesPosiblesConRespuestas(
+  baseSoluciones: unknown[],
+  respuestasMultiples: unknown
+) {
+  const sinBloquePrevio = baseSoluciones.filter(
+    (item) =>
+      !(
+        item &&
+        typeof item === 'object' &&
+        (item as { tipo?: string }).tipo === 'respuestas_multiples'
+      )
+  );
+
+  if (Array.isArray(respuestasMultiples) && respuestasMultiples.length > 0) {
+    return [
+      ...sinBloquePrevio,
+      {
+        tipo: 'respuestas_multiples',
+        items: respuestasMultiples,
+      },
+    ];
+  }
+
+  return sinBloquePrevio;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabaseAdmin = getSupabaseAdmin();
@@ -495,9 +540,11 @@ export async function POST(req: NextRequest) {
         const esBaseOficial = ej.tipo_origen === 'base_oficial';
         const esPropio = Boolean(docenteSolicitanteId && ej.docente_id === docenteSolicitanteId);
         const puedeEditar = esSuperAdmin || (!esBaseOficial && esPropio);
+        const respuestasMultiples = extraerRespuestasMultiples(ej.soluciones_posibles);
 
         return {
           ...ej,
+          respuestas_multiples: respuestasMultiples,
           tipo_origen: ej.tipo_origen || (ej.docente_id ? 'comunidad' : 'base_oficial'),
           es_publico: ej.es_publico !== undefined ? Boolean(ej.es_publico) : true,
           permisos: {
@@ -556,7 +603,7 @@ export async function POST(req: NextRequest) {
           .substring(2, 7)
           .toUpperCase()}`;
 
-      let solucionesPosibles = Array.isArray(body.soluciones_posibles)
+      let solucionesPosibles: unknown[] = Array.isArray(body.soluciones_posibles)
         ? body.soluciones_posibles
         : [];
 
@@ -570,6 +617,11 @@ export async function POST(req: NextRequest) {
             detalle: linea,
           }));
       }
+
+      solucionesPosibles = prepararSolucionesPosiblesConRespuestas(
+        solucionesPosibles,
+        body.respuestas_multiples
+      );
 
       let formasAlternativas = Array.isArray(body.formas_alternativas)
         ? body.formas_alternativas
@@ -682,7 +734,7 @@ export async function POST(req: NextRequest) {
       }
 
       const docenteActual = await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId);
-      const esSuperAdmin = docenteActual?.rol === 'super_admin';
+      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
 
       const { data: actual, error: errFetch } = await supabaseAdmin
         .from('repositorio_ejercicios')
@@ -723,9 +775,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      let solucionesPosibles = Array.isArray(body.soluciones_posibles)
+      let solucionesPosibles: unknown[] = Array.isArray(body.soluciones_posibles)
         ? body.soluciones_posibles
-        : actual.soluciones_posibles || [];
+        : Array.isArray(actual.soluciones_posibles)
+        ? actual.soluciones_posibles
+        : [];
 
       if (body.soluciones_posibles_texto !== undefined) {
         solucionesPosibles = String(body.soluciones_posibles_texto)
@@ -736,6 +790,13 @@ export async function POST(req: NextRequest) {
             camino: `Solución alternativa ${idx + 1}`,
             detalle: linea,
           }));
+      }
+
+      if (body.respuestas_multiples !== undefined) {
+        solucionesPosibles = prepararSolucionesPosiblesConRespuestas(
+          solucionesPosibles,
+          body.respuestas_multiples
+        );
       }
 
       let formasAlternativas = Array.isArray(body.formas_alternativas)
@@ -929,6 +990,50 @@ export async function POST(req: NextRequest) {
       }
 
       return NextResponse.json({ ok: true, ejercicio: actualizado });
+    }
+
+    // 12. DESACTIVAR / ELIMINAR EJERCICIO DEL REPOSITORIO
+    if (accion === 'eliminar_ejercicio_repo') {
+      const id = String(body.id || '').trim();
+      const docenteSolicitanteId = String(body.docente_id || '').trim();
+
+      if (!id) {
+        return NextResponse.json({ error: 'Falta id del ejercicio.' }, { status: 400 });
+      }
+
+      const docenteActual = docenteSolicitanteId
+        ? await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId)
+        : null;
+      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
+
+      const { data: actual } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .select('id, docente_id, tipo_origen')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (!actual) {
+        return NextResponse.json({ error: 'Ejercicio no encontrado.' }, { status: 404 });
+      }
+
+      const esAutor = Boolean(docenteSolicitanteId && actual.docente_id === docenteSolicitanteId);
+      if (!esSuperAdmin && !esAutor) {
+        return NextResponse.json(
+          { error: 'No tenés permisos para eliminar este ejercicio del repositorio.' },
+          { status: 403 }
+        );
+      }
+
+      const { error } = await supabaseAdmin
+        .from('repositorio_ejercicios')
+        .update({ activo: false })
+        .eq('id', id);
+
+      if (error) {
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
+      }
+
+      return NextResponse.json({ ok: true });
     }
 
     return NextResponse.json({ error: 'Acción no válida.' }, { status: 400 });

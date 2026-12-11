@@ -211,6 +211,12 @@ export default function PanelSuperAdmin({
   const [ejemploNuevaMision, setEjemploNuevaMision] = useState<string>('');
   const [focoNuevaMision, setFocoNuevaMision] = useState<string>('');
 
+  useEffect(() => {
+    if (estaciones.length > 0 && !estaciones.some((e) => e.id === estacionGestionId)) {
+      setEstacionGestionId(estaciones[0].id);
+    }
+  }, [estaciones, estacionGestionId]);
+
   const estacionSeleccionada = useMemo(
     () => estaciones.find((e) => e.id === estacionGestionId) || estaciones[0],
     [estaciones, estacionGestionId]
@@ -496,10 +502,25 @@ export default function PanelSuperAdmin({
   };
 
   const eliminarEjercicioRepo = (ej: EjercicioSuperAdmin) => {
-    const next = ejercicios.filter((item) => item.id !== ej.id);
-    setEjercicios(next);
-    guardarRepositorioGlobal(next);
+    setEjercicios((prev) => {
+      const next = prev.filter((item) => item.id !== ej.id);
+      guardarRepositorioGlobal(next);
+      return next;
+    });
     setAviso(`Ejercicio "${ej.titulo}" eliminado del repositorio.`);
+
+    void fetch('/api/docente', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accion: 'eliminar_ejercicio_repo',
+        id: ej.id,
+        docente_id: adminId || undefined,
+        rol: 'super_admin',
+      }),
+    }).catch(() => {
+      // Mantiene borrado local si no hay red
+    });
   };
 
   const agregarRespuestaExtra = () => {

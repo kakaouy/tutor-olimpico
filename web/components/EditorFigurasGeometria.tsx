@@ -55,7 +55,13 @@ interface EditorFigurasGeometriaProps {
   onChangeSvg: (svg: string) => void;
 }
 
-type ModoArrastre = 'mover' | 'rotar' | 'redimensionar' | 'escalar_grupo' | 'seleccion_caja' | null;
+type ModoArrastre =
+  | 'mover'
+  | 'rotar'
+  | 'redimensionar'
+  | 'escalar_grupo'
+  | 'seleccion_caja'
+  | null;
 
 let contadorIdElementoGeo = 0;
 
@@ -572,6 +578,15 @@ function obtenerCajaBase(el: ElementoGeo) {
       halfH: maxAbsY + 8,
     };
   }
+  if (el.tipo === 'poliedro') {
+    const w = Math.max(30, el.ancho * 0.75);
+    const h = Math.max(30, el.alto * 0.75);
+    const d = Math.max(12, w * 0.35);
+    return {
+      halfW: w / 2 + d + 8,
+      halfH: h / 2 + d * 0.6 + 8,
+    };
+  }
   const baseW = Math.max(36, el.ancho);
   const baseH = Math.max(32, el.alto);
   return {
@@ -701,12 +716,9 @@ export function renderElementoSvgString(el: ElementoGeo, seleccionado = false): 
     const colsCount = Math.max(1, ...matriz.map((f) => f.length));
     const w = Math.max(54, el.ancho);
     const h = Math.max(36, el.alto);
-    const cellW = w / colsCount;
     const cellH = h / filasCount;
     const borderStyle =
-      el.estiloLinea === 'punteada'
-        ? `1px dashed ${stroke}`
-        : `1px solid ${stroke}`;
+      el.estiloLinea === 'punteada' ? `1px dashed ${stroke}` : `1px solid ${stroke}`;
     const bgTabla = fill && fill !== 'transparent' ? fill : 'rgba(20,12,40,0.92)';
 
     const filasHtml = matriz
@@ -838,22 +850,30 @@ export default function EditorFigurasGeometria({
 
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const ultimoSvgInicialRef = useRef<string>(svgInicial?.trim() || '');
 
   useEffect(() => {
     const limpio = svgInicial?.trim() || '';
+    if (limpio === ultimoSvgInicialRef.current) return;
+    ultimoSvgInicialRef.current = limpio;
+
     if (!limpio) {
-      if (elementos.length === 0) setSvgExternoOverride(null);
+      setElementos([]);
+      setSeleccionadosIds([]);
+      setSvgExternoOverride(null);
       return;
     }
+
     const extraidos = extraerElementosDesdeSvgInicial(limpio);
-    if (extraidos.length > 0 && elementos.length === 0) {
+    if (extraidos.length > 0) {
       setElementos(extraidos);
       setSeleccionadosIds([extraidos[extraidos.length - 1].id]);
       setSvgExternoOverride(null);
-    } else if (extraidos.length === 0 && elementos.length === 0) {
+    } else {
+      setElementos([]);
+      setSeleccionadosIds([]);
       setSvgExternoOverride(limpio);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [svgInicial]);
 
   const seleccionadosSet = useMemo(() => new Set(seleccionadosIds), [seleccionadosIds]);
@@ -896,9 +916,11 @@ export default function EditorFigurasGeometria({
   }, [elementosSeleccionados]);
 
   const sincronizarElementos = (next: ElementoGeo[]) => {
+    const svgGenerado = next.length > 0 ? construirSvgDesdeElementos(next) : '';
+    ultimoSvgInicialRef.current = svgGenerado.trim();
     setElementos(next);
     setSvgExternoOverride(null);
-    onChangeSvg(next.length > 0 ? construirSvgDesdeElementos(next) : '');
+    onChangeSvg(svgGenerado);
   };
 
   const normalizarGrados = (grados: number) => {
@@ -978,9 +1000,7 @@ export default function EditorFigurasGeometria({
         ? seleccionado.celdas
         : crearMatrizCeldas(2, 2);
     const nextCeldas = baseCeldas.map((fila, r) =>
-      r === filaIdx
-        ? fila.map((cel, c) => (c === colIdx ? valor : cel))
-        : [...fila]
+      r === filaIdx ? fila.map((cel, c) => (c === colIdx ? valor : cel)) : [...fila]
     );
     actualizarSeleccionado({ celdas: nextCeldas });
   };
@@ -1085,7 +1105,14 @@ export default function EditorFigurasGeometria({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seleccionadosIds, seleccionadosSet, svgExternoOverride, elementos, dibujandoLibre, puntosLibresActuales]);
+  }, [
+    seleccionadosIds,
+    seleccionadosSet,
+    svgExternoOverride,
+    elementos,
+    dibujandoLibre,
+    puntosLibresActuales,
+  ]);
 
   const limpiarLienzo = () => {
     setElementos([]);
@@ -1095,6 +1122,7 @@ export default function EditorFigurasGeometria({
     setCursorLibre(null);
     setSvgExternoOverride(null);
     setImagenUrl(null);
+    ultimoSvgInicialRef.current = '';
     if (fileInputRef.current) fileInputRef.current.value = '';
     onChangeSvg('');
   };
@@ -1108,6 +1136,7 @@ export default function EditorFigurasGeometria({
       onChangeSvg(construirSvgDesdeElementos(elementos));
     } else if (svgExternoOverride?.includes('<image')) {
       setSvgExternoOverride(null);
+      ultimoSvgInicialRef.current = '';
       onChangeSvg('');
     }
   };
@@ -1115,6 +1144,7 @@ export default function EditorFigurasGeometria({
   const usarImagenDirectaEnEjercicio = () => {
     if (!imagenUrl) return;
     const svgImg = construirSvgConImagenDirecta(imagenUrl);
+    ultimoSvgInicialRef.current = svgImg.trim();
     setSvgExternoOverride(svgImg);
     setSeleccionadosIds([]);
     onChangeSvg(svgImg);
@@ -1316,10 +1346,7 @@ export default function EditorFigurasGeometria({
       }
 
       if (modoArrastre === 'redimensionar') {
-        const distActual = Math.max(
-          10,
-          Math.hypot(pt.x - el.x, pt.y - el.y)
-        );
+        const distActual = Math.max(10, Math.hypot(pt.x - el.x, pt.y - el.y));
         const distIni = inicioGrupoDrag?.distInicial || 50;
         const escIni = el.escala || 1;
         const factor = distActual / Math.max(10, distIni);
@@ -1354,7 +1381,9 @@ export default function EditorFigurasGeometria({
             return b.maxX >= minX && b.minX <= maxX && b.maxY >= minY && b.minY <= maxY;
           })
           .map((el) => el.id);
-        setSeleccionadosIds(e.shiftKey ? Array.from(new Set([...seleccionadosIds, ...matched])) : matched);
+        setSeleccionadosIds(
+          e.shiftKey ? Array.from(new Set([...seleccionadosIds, ...matched])) : matched
+        );
       } else if (!e.shiftKey) {
         setSeleccionadosIds([]);
       }
@@ -1429,7 +1458,8 @@ export default function EditorFigurasGeometria({
                 onClick={duplicarSeleccion}
                 className="px-2.5 py-1 rounded bg-purple-950 hover:bg-purple-900 text-purple-200 border border-purple-500/40 text-[11px] font-bold"
               >
-                ⧉ Duplicar{elementosSeleccionados.length > 1 ? ` (${elementosSeleccionados.length})` : ''}
+                ⧉ Duplicar
+                {elementosSeleccionados.length > 1 ? ` (${elementosSeleccionados.length})` : ''}
               </button>
               {elementosSeleccionados.length === 1 && (
                 <>
@@ -1456,7 +1486,8 @@ export default function EditorFigurasGeometria({
                 onClick={eliminarSeleccion}
                 className="px-2.5 py-1 rounded bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-500/40 text-[11px] font-bold"
               >
-                🗑 Borrar{elementosSeleccionados.length > 1 ? ` (${elementosSeleccionados.length})` : ''}
+                🗑 Borrar
+                {elementosSeleccionados.length > 1 ? ` (${elementosSeleccionados.length})` : ''}
               </button>
             </>
           )}
@@ -1520,7 +1551,7 @@ export default function EditorFigurasGeometria({
             <strong>Figura libre:</strong> hacé clic para marcar puntos ({puntosLibresActuales.length}{' '}
             {puntosLibresActuales.length === 1 ? 'punto' : 'puntos'}).
             {puntosLibresActuales.length >= 3
-              ? ' Tocá el punto verde/ámbar inicial para cerrar.'
+              ? ' Tocá el punto verde inicial para cerrar.'
               : ' Marcá al menos 3 puntos para cerrar.'}
           </div>
           <div className="flex items-center gap-1.5">
@@ -1531,6 +1562,15 @@ export default function EditorFigurasGeometria({
                 className="px-2.5 py-1 rounded bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold"
               >
                 ✓ Cerrar figura
+              </button>
+            )}
+            {puntosLibresActuales.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => finalizarFiguraLibre(false)}
+                className="px-2.5 py-1 rounded bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold"
+              >
+                ↝ Línea abierta
               </button>
             )}
             <button

@@ -1,0 +1,14 @@
+web/app/api/intentos/route.ts
+  h_978362ea3daf54 1-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa3815b3a859dbdb37dcb74d05f97cf481c1747a",
+  "prompts": {},
+  "humans": {
+    "h_978362ea3daf54": {
+      "author": "ceciliapaciel <cecilia.paciel@pedidosya.com>"
+    }
+  }
+}

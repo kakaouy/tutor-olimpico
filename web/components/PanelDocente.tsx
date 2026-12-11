@@ -159,7 +159,11 @@ export default function PanelDocente({
         | ((prev: EjercicioRepositorio[]) => EjercicioRepositorio[])
     ) => {
       if (onChangeEjerciciosExternos) {
-        onChangeEjerciciosExternos(updater);
+        onChangeEjerciciosExternos((prev) => {
+          const next = typeof updater === 'function' ? updater(prev) : updater;
+          guardarRepositorioGlobal(next);
+          return next;
+        });
       } else {
         setRepoInterno((prev) => {
           const next = typeof updater === 'function' ? updater(prev) : updater;
@@ -456,6 +460,9 @@ export default function PanelDocente({
       creadoEn: new Date().toLocaleDateString(),
     };
 
+    let guardadoEnServidor = false;
+    let mensajeErrorServidor = '';
+
     try {
       const res = await fetch('/api/docente', {
         method: 'POST',
@@ -463,6 +470,7 @@ export default function PanelDocente({
         body: JSON.stringify({
           accion: 'crear_ejercicio_repo',
           docente_id: sesion?.id || undefined,
+          rol: sesion?.rol || 'docente',
           tema: ejLocal.tema,
           subtema: ejLocal.subtema || null,
           estacion_id: ejLocal.estacionId || null,
@@ -476,17 +484,27 @@ export default function PanelDocente({
           unidad: ejLocal.unidad || '',
           pista_1: pista1Ej.trim() || null,
           pista_2: pista2Ej.trim() || null,
-          svg_code: svgLimpio || null,
+          recurso_tipo: svgLimpio ? 'esquema_svg' : 'sin_recurso',
+          recurso_descripcion: svgLimpio || null,
           es_publico: publicoEj,
           autor_docente: sesion?.nombre_docente || 'Docente',
         }),
       });
-      const data = await res.json();
-      if (res.ok && data.ejercicio?.id) {
-        ejLocal.id = String(data.ejercicio.id);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        guardadoEnServidor = true;
+        if (data?.ejercicio?.id) {
+          ejLocal.id = String(data.ejercicio.id);
+        }
+      } else {
+        mensajeErrorServidor =
+          typeof data?.error === 'string' && data.error
+            ? data.error
+            : `Error del servidor (${res.status})`;
       }
-    } catch {
-      // mantiene guardado local
+    } catch (err) {
+      mensajeErrorServidor =
+        err instanceof Error ? err.message : 'Error de red al guardar en el servidor';
     }
 
     setRepositorio((prev) => [ejLocal, ...prev]);
@@ -498,9 +516,16 @@ export default function PanelDocente({
     setPista1Ej('');
     setPista2Ej('');
     setSvgEj('');
-    setMensajeEstado(
-      `Ejercicio "${ejLocal.titulo}" guardado en ${estElegida?.nombre || temaFinal}.`
-    );
+
+    if (guardadoEnServidor) {
+      setMensajeEstado(
+        `Ejercicio "${ejLocal.titulo}" guardado en ${estElegida?.nombre || temaFinal}.`
+      );
+    } else {
+      setMensajeEstado(
+        `Guardado solo localmente (${mensajeErrorServidor}). No se confirmó en el servidor.`
+      );
+    }
   };
 
   return (

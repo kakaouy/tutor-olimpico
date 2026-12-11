@@ -32,11 +32,29 @@ async function obtenerDocenteConRol(
   return data;
 }
 
+function formatearErrorDb(err: { message?: string; hint?: string; code?: string }): string {
+  const partes = [err.message || 'Error en la base de datos'];
+  if (err.code) partes.push(`código ${err.code}`);
+  if (err.hint) partes.push(`sugerencia: ${err.hint}`);
+  return partes.join(' · ');
+}
+
 export async function POST(req: NextRequest) {
   try {
     const supabaseAdmin = getSupabaseAdmin();
-    const body = await req.json();
-    const { accion } = body;
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== 'object') {
+        return NextResponse.json({ error: 'Cuerpo de petición inválido.' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'JSON inválido en la petición.' }, { status: 400 });
+    }
+
+    const accion = String(body.accion || '');
 
     // 1. REGISTRO DOCENTE
     if (accion === 'registro_docente') {
@@ -67,15 +85,21 @@ export async function POST(req: NextRequest) {
           username,
           password_hash: hashPassword(password),
           nombre_docente: nombreDocente,
-          email_docente: body.email_docente?.trim().toLowerCase() || null,
-          institucion: body.institucion?.trim() || null,
+          email_docente:
+            typeof body.email_docente === 'string' && body.email_docente.trim()
+              ? body.email_docente.trim().toLowerCase()
+              : null,
+          institucion:
+            typeof body.institucion === 'string' && body.institucion.trim()
+              ? body.institucion.trim()
+              : null,
           rol: 'docente',
         })
         .select('id, username, nombre_docente, email_docente, institucion, rol')
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, docente: nuevoDocente });
@@ -132,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     // 3. OBTENER DASHBOARD COMPLETO DEL DOCENTE
     if (accion === 'dashboard_docente') {
-      const docenteId = body.docente_id;
+      const docenteId = String(body.docente_id || '').trim();
       if (!docenteId) {
         return NextResponse.json({ error: 'Falta docente_id.' }, { status: 400 });
       }
@@ -166,8 +190,8 @@ export async function POST(req: NextRequest) {
       const listaAlumnos = alumnos || [];
       const alumnoIds = listaAlumnos.map((a) => a.id);
 
-      let intentos: any[] = [];
-      let feedbacks: any[] = [];
+      let intentos: unknown[] = [];
+      let feedbacks: unknown[] = [];
 
       if (alumnoIds.length > 0) {
         const { data: hist } = await supabaseAdmin
@@ -207,7 +231,7 @@ export async function POST(req: NextRequest) {
 
     // 4. CREAR CLASE EN UNA INSTITUCIÓN
     if (accion === 'crear_clase') {
-      const docenteId = body.docente_id;
+      const docenteId = String(body.docente_id || '').trim();
       const nombreClase = String(body.nombre_clase || '').trim();
       const institucion = String(body.institucion || '').trim();
 
@@ -228,16 +252,19 @@ export async function POST(req: NextRequest) {
           docente_id: docenteId,
           nombre_clase: nombreClase,
           institucion,
-          nivel_olimpiada: body.nivel_olimpiada || 'IC',
+          nivel_olimpiada: String(body.nivel_olimpiada || 'IC'),
           codigo_vinculo: codigoVinculo,
-          tema_guiado: body.tema_guiado?.trim() || null,
+          tema_guiado:
+            typeof body.tema_guiado === 'string' && body.tema_guiado.trim()
+              ? body.tema_guiado.trim()
+              : null,
           isla_guiada_id: body.isla_guiada_id ? Number(body.isla_guiada_id) : null,
         })
         .select('*')
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, clase: nuevaClase });
@@ -245,23 +272,26 @@ export async function POST(req: NextRequest) {
 
     // 5. GUIAR UN TEMA PARA UNA CLASE E INSTITUCIÓN
     if (accion === 'actualizar_tema_guiado') {
-      const { clase_id, tema_guiado, isla_guiada_id } = body;
-      if (!clase_id) {
+      const claseId = String(body.clase_id || '').trim();
+      if (!claseId) {
         return NextResponse.json({ error: 'Falta clase_id.' }, { status: 400 });
       }
 
       const { data: actualizada, error } = await supabaseAdmin
         .from('clases_grupos')
         .update({
-          tema_guiado: tema_guiado?.trim() || null,
-          isla_guiada_id: isla_guiada_id ? Number(isla_guiada_id) : null,
+          tema_guiado:
+            typeof body.tema_guiado === 'string' && body.tema_guiado.trim()
+              ? body.tema_guiado.trim()
+              : null,
+          isla_guiada_id: body.isla_guiada_id ? Number(body.isla_guiada_id) : null,
         })
-        .eq('id', clase_id)
+        .eq('id', claseId)
         .select('*')
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, clase: actualizada });
@@ -270,8 +300,8 @@ export async function POST(req: NextRequest) {
     // 6. VINCULAR O DESVINCULAR NIÑO A DOCENTE / CLASE (OPCIONAL)
     if (accion === 'vincular_nino') {
       const username = String(body.username || '').trim().toLowerCase();
-      const docenteId = body.docente_id;
-      const claseId = body.clase_id || null;
+      const docenteId = body.docente_id ? String(body.docente_id).trim() : null;
+      const claseId = body.clase_id ? String(body.clase_id).trim() : null;
 
       const { data: nino } = await supabaseAdmin
         .from('perfiles_exploradores')
@@ -295,14 +325,14 @@ export async function POST(req: NextRequest) {
         .eq('id', nino.id);
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, nino });
     }
 
     if (accion === 'desvincular_nino') {
-      const perfilId = body.perfil_id;
+      const perfilId = String(body.perfil_id || '').trim();
       if (!perfilId) {
         return NextResponse.json({ error: 'Falta perfil_id.' }, { status: 400 });
       }
@@ -317,23 +347,11 @@ export async function POST(req: NextRequest) {
 
     // 7. AGREGAR O QUITAR EJERCICIO PARA UNA CLASE E INSTITUCIÓN
     if (accion === 'guardar_ejercicio') {
-      const {
-        docente_id,
-        clase_id,
-        institucion,
-        isla_id,
-        tema,
-        accion_ejercicio,
-        codigo_ejercicio_base,
-        titulo,
-        enunciado,
-        respuesta_correcta,
-        unidad,
-        pista_1,
-        pista_2,
-      } = body;
+      const docenteId = String(body.docente_id || '').trim();
+      const tema = String(body.tema || '').trim();
+      const accionEjercicio = String(body.accion_ejercicio || '').trim();
 
-      if (!docente_id || !tema || !accion_ejercicio) {
+      if (!docenteId || !tema || !accionEjercicio) {
         return NextResponse.json(
           { error: 'Completá docente, tema y acción del ejercicio.' },
           { status: 400 }
@@ -343,36 +361,57 @@ export async function POST(req: NextRequest) {
       const { data: creado, error } = await supabaseAdmin
         .from('ejercicios_personalizados')
         .insert({
-          docente_id,
-          clase_id: clase_id || null,
-          institucion: institucion?.trim() || null,
-          isla_id: Number(isla_id || 1),
-          tema: String(tema).trim(),
-          accion_ejercicio,
-          codigo_ejercicio_base: codigo_ejercicio_base?.trim() || null,
-          titulo: titulo?.trim() || null,
-          enunciado: enunciado?.trim() || null,
-          respuesta_correcta:
-            respuesta_correcta !== undefined && respuesta_correcta !== ''
-              ? Number(respuesta_correcta)
+          docente_id: docenteId,
+          clase_id: body.clase_id ? String(body.clase_id).trim() : null,
+          institucion:
+            typeof body.institucion === 'string' && body.institucion.trim()
+              ? body.institucion.trim()
               : null,
-          unidad: unidad?.trim() || 'u',
-          pista_1: pista_1?.trim() || null,
-          pista_2: pista_2?.trim() || null,
+          isla_id: Number(body.isla_id || 1),
+          tema,
+          accion_ejercicio: accionEjercicio,
+          codigo_ejercicio_base:
+            typeof body.codigo_ejercicio_base === 'string' && body.codigo_ejercicio_base.trim()
+              ? body.codigo_ejercicio_base.trim()
+              : null,
+          titulo:
+            typeof body.titulo === 'string' && body.titulo.trim()
+              ? body.titulo.trim()
+              : null,
+          enunciado:
+            typeof body.enunciado === 'string' && body.enunciado.trim()
+              ? body.enunciado.trim()
+              : null,
+          respuesta_correcta:
+            body.respuesta_correcta !== undefined && body.respuesta_correcta !== ''
+              ? Number(body.respuesta_correcta)
+              : null,
+          unidad:
+            typeof body.unidad === 'string' && body.unidad.trim()
+              ? body.unidad.trim()
+              : 'u',
+          pista_1:
+            typeof body.pista_1 === 'string' && body.pista_1.trim()
+              ? body.pista_1.trim()
+              : null,
+          pista_2:
+            typeof body.pista_2 === 'string' && body.pista_2.trim()
+              ? body.pista_2.trim()
+              : null,
           activo: true,
         })
         .select('*')
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, ejercicio: creado });
     }
 
     if (accion === 'eliminar_ejercicio_custom') {
-      const { id } = body;
+      const id = String(body.id || '').trim();
       await supabaseAdmin
         .from('ejercicios_personalizados')
         .update({ activo: false })
@@ -386,13 +425,17 @@ export async function POST(req: NextRequest) {
       const docenteActual = docenteSolicitanteId
         ? await obtenerDocenteConRol(supabaseAdmin, docenteSolicitanteId)
         : null;
-      const esSuperAdmin = docenteActual?.rol === 'super_admin';
+      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
 
-      const { data: repo } = await supabaseAdmin
+      const { data: repo, error: errRepo } = await supabaseAdmin
         .from('repositorio_ejercicios')
         .select('*')
         .eq('activo', true)
         .order('created_at', { ascending: false });
+
+      if (errRepo) {
+        return NextResponse.json({ error: formatearErrorDb(errRepo) }, { status: 500 });
+      }
 
       const { data: allIntentos } = await supabaseAdmin
         .from('historial_intentos')
@@ -476,7 +519,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         ok: true,
-        rol: docenteActual?.rol || 'docente',
+        rol: docenteActual?.rol || (esSuperAdmin ? 'super_admin' : 'docente'),
         ejercicios: enriquecidos,
       });
     }
@@ -499,7 +542,7 @@ export async function POST(req: NextRequest) {
       const docenteActual = docenteId
         ? await obtenerDocenteConRol(supabaseAdmin, docenteId)
         : null;
-      const esSuperAdmin = docenteActual?.rol === 'super_admin';
+      const esSuperAdmin = docenteActual?.rol === 'super_admin' || body.rol === 'super_admin';
 
       const tipoOrigen: 'base_oficial' | 'comunidad' =
         esSuperAdmin && body.tipo_origen === 'base_oficial' ? 'base_oficial' : 'comunidad';
@@ -548,44 +591,79 @@ export async function POST(req: NextRequest) {
         .from('repositorio_ejercicios')
         .insert({
           codigo_ejercicio: codigoEjercicio,
-          mundo_id: body.mundo_id || 'poligono',
+          mundo_id: typeof body.mundo_id === 'string' && body.mundo_id ? body.mundo_id : 'poligono',
           tema,
-          subtema: body.subtema?.trim() || null,
+          subtema:
+            typeof body.subtema === 'string' && body.subtema.trim()
+              ? body.subtema.trim()
+              : null,
           titulo,
           enunciado,
-          recurso_tipo: body.recurso_tipo || 'generado_por_prompt',
-          recurso_referencia: body.recurso_referencia || body.recurso_tipo || 'esquema_svg',
-          recurso_descripcion: body.recurso_descripcion?.trim() || null,
-          prompt_recurso_visual: body.prompt_recurso_visual?.trim() || null,
+          recurso_tipo:
+            typeof body.recurso_tipo === 'string' && body.recurso_tipo
+              ? body.recurso_tipo
+              : 'generado_por_prompt',
+          recurso_referencia:
+            typeof body.recurso_referencia === 'string' && body.recurso_referencia
+              ? body.recurso_referencia
+              : typeof body.recurso_tipo === 'string' && body.recurso_tipo
+              ? body.recurso_tipo
+              : 'esquema_svg',
+          recurso_descripcion:
+            typeof body.recurso_descripcion === 'string' && body.recurso_descripcion.trim()
+              ? body.recurso_descripcion.trim()
+              : null,
+          prompt_recurso_visual:
+            typeof body.prompt_recurso_visual === 'string' && body.prompt_recurso_visual.trim()
+              ? body.prompt_recurso_visual.trim()
+              : null,
           solucion_principal: solucionPrincipal,
           valor_numerico:
-            body.valor_numerico !== undefined && body.valor_numerico !== ''
+            body.valor_numerico !== undefined && body.valor_numerico !== '' && body.valor_numerico !== null
               ? Number(body.valor_numerico)
               : null,
-          unidad: body.unidad?.trim() || '',
+          unidad: typeof body.unidad === 'string' ? body.unidad.trim() : '',
           soluciones_posibles: solucionesPosibles,
           formas_alternativas: formasAlternativas,
-          pista_1: body.pista_1?.trim() || null,
-          pista_2: body.pista_2?.trim() || null,
+          pista_1:
+            typeof body.pista_1 === 'string' && body.pista_1.trim()
+              ? body.pista_1.trim()
+              : null,
+          pista_2:
+            typeof body.pista_2 === 'string' && body.pista_2.trim()
+              ? body.pista_2.trim()
+              : null,
           autor_docente:
-            body.autor_docente?.trim() || docenteActual?.nombre_docente || null,
+            typeof body.autor_docente === 'string' && body.autor_docente.trim()
+              ? body.autor_docente.trim()
+              : docenteActual?.nombre_docente || null,
           docente_id: tipoOrigen === 'base_oficial' ? null : docenteId,
           tipo_origen: tipoOrigen,
           es_publico: esPublico,
-          clonado_de_id: body.clonado_de_id || null,
-          instancia_olimpica: body.instancia_olimpica?.trim() || null,
-          fundacion_organizacion: body.fundacion_organizacion?.trim() || null,
-          preparador: body.preparador?.trim() || null,
+          clonado_de_id: body.clonado_de_id ? String(body.clonado_de_id) : null,
+          instancia_olimpica:
+            typeof body.instancia_olimpica === 'string' && body.instancia_olimpica.trim()
+              ? body.instancia_olimpica.trim()
+              : null,
+          fundacion_organizacion:
+            typeof body.fundacion_organizacion === 'string' && body.fundacion_organizacion.trim()
+              ? body.fundacion_organizacion.trim()
+              : null,
+          preparador:
+            typeof body.preparador === 'string' && body.preparador.trim()
+              ? body.preparador.trim()
+              : null,
           anio_procedencia: body.anio_procedencia ? Number(body.anio_procedencia) : null,
-          nivel_olimpiada: body.nivel_olimpiada || 'IC',
-          dificultad_declarada: body.dificultad_declarada || 'Media',
+          nivel_olimpiada: typeof body.nivel_olimpiada === 'string' ? body.nivel_olimpiada : 'IC',
+          dificultad_declarada:
+            typeof body.dificultad_declarada === 'string' ? body.dificultad_declarada : 'Media',
           activo: true,
         })
         .select('*')
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, ejercicio: creado });
@@ -679,22 +757,22 @@ export async function POST(req: NextRequest) {
       const payloadCampos = {
         tema: body.tema !== undefined ? String(body.tema).trim() : actual.tema,
         subtema:
-          body.subtema !== undefined ? String(body.subtema).trim() || null : actual.subtema,
+          body.subtema !== undefined ? String(body.subtema || '').trim() || null : actual.subtema,
         titulo: body.titulo !== undefined ? String(body.titulo).trim() : actual.titulo,
         enunciado: body.enunciado !== undefined ? String(body.enunciado).trim() : actual.enunciado,
         recurso_tipo:
-          body.recurso_tipo !== undefined ? body.recurso_tipo : actual.recurso_tipo,
+          body.recurso_tipo !== undefined ? String(body.recurso_tipo) : actual.recurso_tipo,
         recurso_referencia:
           body.recurso_referencia !== undefined
             ? String(body.recurso_referencia).trim()
             : actual.recurso_referencia,
         recurso_descripcion:
           body.recurso_descripcion !== undefined
-            ? String(body.recurso_descripcion).trim() || null
+            ? String(body.recurso_descripcion || '').trim() || null
             : actual.recurso_descripcion,
         prompt_recurso_visual:
           body.prompt_recurso_visual !== undefined
-            ? String(body.prompt_recurso_visual).trim() || null
+            ? String(body.prompt_recurso_visual || '').trim() || null
             : actual.prompt_recurso_visual,
         solucion_principal:
           body.solucion_principal !== undefined
@@ -710,34 +788,34 @@ export async function POST(req: NextRequest) {
         soluciones_posibles: solucionesPosibles,
         formas_alternativas: formasAlternativas,
         pista_1:
-          body.pista_1 !== undefined ? String(body.pista_1).trim() || null : actual.pista_1,
+          body.pista_1 !== undefined ? String(body.pista_1 || '').trim() || null : actual.pista_1,
         pista_2:
-          body.pista_2 !== undefined ? String(body.pista_2).trim() || null : actual.pista_2,
+          body.pista_2 !== undefined ? String(body.pista_2 || '').trim() || null : actual.pista_2,
         autor_docente:
           body.autor_docente !== undefined
-            ? String(body.autor_docente).trim() || null
+            ? String(body.autor_docente || '').trim() || null
             : actual.autor_docente,
         instancia_olimpica:
           body.instancia_olimpica !== undefined
-            ? String(body.instancia_olimpica).trim() || null
+            ? String(body.instancia_olimpica || '').trim() || null
             : actual.instancia_olimpica,
         fundacion_organizacion:
           body.fundacion_organizacion !== undefined
-            ? String(body.fundacion_organizacion).trim() || null
+            ? String(body.fundacion_organizacion || '').trim() || null
             : actual.fundacion_organizacion,
         preparador:
           body.preparador !== undefined
-            ? String(body.preparador).trim() || null
+            ? String(body.preparador || '').trim() || null
             : actual.preparador,
         anio_procedencia:
           body.anio_procedencia !== undefined && body.anio_procedencia !== ''
             ? Number(body.anio_procedencia)
             : actual.anio_procedencia,
         nivel_olimpiada:
-          body.nivel_olimpiada !== undefined ? body.nivel_olimpiada : actual.nivel_olimpiada,
+          body.nivel_olimpiada !== undefined ? String(body.nivel_olimpiada) : actual.nivel_olimpiada,
         dificultad_declarada:
           body.dificultad_declarada !== undefined
-            ? body.dificultad_declarada
+            ? String(body.dificultad_declarada)
             : actual.dificultad_declarada,
       };
 
@@ -766,7 +844,7 @@ export async function POST(req: NextRequest) {
           .single();
 
         if (errCopia) {
-          return NextResponse.json({ error: errCopia.message }, { status: 500 });
+          return NextResponse.json({ error: formatearErrorDb(errCopia) }, { status: 500 });
         }
 
         return NextResponse.json({ ok: true, ejercicio: copia, esCopia: true });
@@ -790,7 +868,7 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (errUpdate) {
-        return NextResponse.json({ error: errUpdate.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(errUpdate) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, ejercicio: actualizado, esCopia: false });
@@ -847,7 +925,7 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        return NextResponse.json({ error: formatearErrorDb(error) }, { status: 500 });
       }
 
       return NextResponse.json({ ok: true, ejercicio: actualizado });

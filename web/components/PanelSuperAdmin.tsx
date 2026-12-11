@@ -310,6 +310,7 @@ export default function PanelSuperAdmin({
           }
         );
         setEjercicios(mapped);
+        guardarRepositorioGlobal(mapped);
         setAviso('Repositorio sincronizado.');
       } else if (!res.ok && data.error) {
         setAviso(String(data.error));
@@ -552,6 +553,9 @@ export default function PanelSuperAdmin({
       creadoEn: new Date().toLocaleDateString(),
     };
 
+    let guardadoEnServidor = false;
+    let mensajeErrorServidor = '';
+
     try {
       const res = await fetch('/api/docente', {
         method: 'POST',
@@ -587,32 +591,49 @@ export default function PanelSuperAdmin({
           recurso_descripcion: svgCode.trim() || null,
         }),
       });
-      const data = await res.json();
-      if (res.ok && data.ejercicio?.id) {
-        registro.id = String(data.ejercicio.id);
-      } else if (!res.ok && data.error) {
-        setAviso(String(data.error));
+
+      const data = await res.json().catch(() => ({}));
+
+      if (res.ok) {
+        guardadoEnServidor = true;
+        if (data?.ejercicio?.id) {
+          registro.id = String(data.ejercicio.id);
+        }
+      } else {
+        mensajeErrorServidor =
+          typeof data?.error === 'string' && data.error
+            ? data.error
+            : `Error del servidor (${res.status})`;
       }
-    } catch {
-      // Continúa con actualización local
+    } catch (err) {
+      mensajeErrorServidor =
+        err instanceof Error ? err.message : 'Error de red al guardar en el servidor';
     }
 
     setEjercicios((prev) => {
-      if (esEdicion) {
-        return prev.map((item) => (item.id === ejercicioEditandoId ? registro : item));
-      }
-      return [registro, ...prev];
+      const siguiente = esEdicion
+        ? prev.map((item) => (item.id === ejercicioEditandoId ? registro : item))
+        : [registro, ...prev];
+      guardarRepositorioGlobal(siguiente);
+      return siguiente;
     });
 
-    setAviso(
-      esEdicion
-        ? `Guardado "${registro.titulo}" en ${carpetaFinal}${
-            subcarpetaFinal ? ` / ${subcarpetaFinal}` : ''
-          }.`
-        : `Creado "${registro.titulo}" en ${carpetaFinal}${
-            subcarpetaFinal ? ` / ${subcarpetaFinal}` : ''
-          }.`
-    );
+    if (guardadoEnServidor) {
+      setAviso(
+        esEdicion
+          ? `Guardado "${registro.titulo}" en ${carpetaFinal}${
+              subcarpetaFinal ? ` / ${subcarpetaFinal}` : ''
+            }.`
+          : `Creado "${registro.titulo}" en ${carpetaFinal}${
+              subcarpetaFinal ? ` / ${subcarpetaFinal}` : ''
+            }.`
+      );
+    } else {
+      setAviso(
+        `Guardado solo localmente (${mensajeErrorServidor}). No se confirmó en el servidor.`
+      );
+    }
+
     setModoEditorAbierto(false);
     setEjercicioEditandoId(null);
   };
@@ -630,7 +651,11 @@ export default function PanelSuperAdmin({
         ? { ...actual, tema: valor, subtema: undefined }
         : { ...actual, [campo]: valor || undefined };
 
-    setEjercicios((prev) => prev.map((ej) => (ej.id === id ? siguiente : ej)));
+    setEjercicios((prev) => {
+      const next = prev.map((ej) => (ej.id === id ? siguiente : ej));
+      guardarRepositorioGlobal(next);
+      return next;
+    });
     setAviso(`Etiqueta actualizada en "${siguiente.titulo}".`);
 
     void fetch('/api/docente', {
